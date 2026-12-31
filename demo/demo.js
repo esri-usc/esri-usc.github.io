@@ -2,24 +2,24 @@
 (function (W, D) {
   'use strict';
   const dir = D.currentScript.src.replace(/demo\.js.*$/, ''), CDN = 'https://cdn.jsdelivr.net/npm/@electric-sql/pglite@0.6.4/dist/index.js';
-  const T = 'settings staff surveys versions cycles responses texts codes rate actions meetings decisions requests plan log joins'.split(' '), ID = 'cycles actions meetings decisions requests log'.split(' ');
+  const T = 'settings staff surveys versions cycles responses texts codes rate actions meetings decisions requests plan log joins courses uses'.split(' '), ID = 'cycles actions meetings decisions requests log'.split(' ');
   const WHO = { head: 'رئيس الوحدة', deputy: 'نائب الرئيس', member: 'عضو الوحدة', qa: 'وحدة الجودة', org: 'صاحب طلبات' };
   const ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { } } };
-  try { Object.keys(localStorage).filter(k => k.startsWith('unit-s-')).forEach(k => k.endsWith('-ok') || k.endsWith('-id') ? /\/s\//.test(location.pathname) && k.includes(new URLSearchParams(location.search).get('t') || '#') && localStorage.removeItem(k) : 0); } catch { }
+  try { Object.keys(localStorage).filter(k => k.startsWith('unit-s-')).forEach(k => /-(ok|id|ids|done)$/.test(k) ? /\/s\//.test(location.pathname) && k.includes(new URLSearchParams(location.search).get('t') || '#') && localStorage.removeItem(k) : 0); } catch { }
   const who = () => WHO[ls.get('unit-demo-who')] ? ls.get('unit-demo-who') : 'head';
   const idb = (m, f) => new Promise((ok, no) => { const o = indexedDB.open('unit-demo', 1); o.onupgradeneeded = () => o.result.createObjectStore('s'); o.onerror = () => no(o.error); o.onsuccess = () => { const t = o.result.transaction('s', m), r = f(t.objectStore('s')); t.oncomplete = () => { ok(r.result); o.result.close(); }; t.onerror = () => no(t.error); }; });
   let db, types, stamp;
-  async function save() { const q = await db.query('select ' + T.map(t => `(select coalesce(jsonb_agg(to_jsonb(x)), '[]') from public.unit_${t} x) as ${t}`).join(',')); stamp = String(Date.now()) + Math.random(); await idb('readwrite', s => s.put(JSON.stringify(q.rows[0]), 'v2')); ls.set('unit-demo-v', stamp); }
+  async function save() { const q = await db.query('select ' + T.map(t => `(select coalesce(jsonb_agg(to_jsonb(x)), '[]') from public.unit_${t} x) as ${t}`).join(',')); stamp = String(Date.now()) + Math.random(); await idb('readwrite', s => s.put(JSON.stringify(q.rows[0]), 'v3')); ls.set('unit-demo-v', stamp); }
   async function clear() { await db.exec(`truncate ${T.filter(t => !['settings', 'staff', 'surveys', 'plan'].includes(t)).map(t => 'public.unit_' + t).join(',')} restart identity cascade`); }
   async function restore(given) {
-    const j = given ? 1 : await idb('readonly', s => s.get('v2')); if (!j) return false; const d = given || JSON.parse(j);
+    const j = given ? 1 : await idb('readonly', s => s.get('v3')); if (!j) return false; const d = given || JSON.parse(j);
     await db.exec(`truncate ${T.map(t => 'public.unit_' + t).join(',')} restart identity cascade`);
     for (const t of T) await db.query(`insert into public.unit_${t} overriding system value select * from jsonb_populate_recordset(null::public.unit_${t}, $1::text::jsonb)`.replace(ID.includes(t) ? '' : ' overriding system value', ''), [JSON.stringify(d[t] || [])]);
     for (const t of ID) await db.exec(`select setval(pg_get_serial_sequence('public.unit_${t}', 'id'), greatest(1, (select coalesce(max(id), 0) from public.unit_${t})), exists (select 1 from public.unit_${t}))`);
     stamp = ls.get('unit-demo-v'); return true;
   }
   const ready = (async () => {
-    const txt = f => fetch(dir + f + '?v=2').then(r => { if (!r.ok) throw new Error('تعذر تحميل نسخة التدريب'); return r.text(); });
+    const txt = f => fetch(dir + f + '?v=3').then(r => { if (!r.ok) throw new Error('تعذر تحميل نسخة التدريب'); return r.text(); });
     const [{ PGlite }, pre, unit, data] = await Promise.all([import(CDN), txt('pre.sql'), txt('unit.sql'), txt('data.sql')]);
     db = await PGlite.create(); await db.exec(pre); await db.exec(unit.replace(/create extension[^;]*;/, '')); await db.exec(data);
     types = {}; (await db.query("select proname n, proargnames a, array(select format_type(o, null) from unnest(proargtypes::oid[]) o) t from pg_proc where pronamespace = 'public'::regnamespace and proname like 'unit\\_%'")).rows.forEach(r => types[r.n] = Object.fromEntries((r.a || []).map((x, i) => [x, r.t[i]])));

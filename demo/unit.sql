@@ -31,6 +31,14 @@ alter table public.unit_requests add column if not exists email text not null de
 create table if not exists public.unit_plan (month int primary key check (month between 1 and 12), codes text not null default '', work text not null default '');
 create table if not exists public.unit_log (id bigint generated always as identity primary key, at timestamptz not null default now(), who text not null, act text not null);
 
+-- المقررات، وتقييم كل مقرر داخل دورة واحدة. «uses» تمنع تقييم المقرر مرتين بالرمز نفسه، ولا ترتبط بالإجابة
+create table if not exists public.unit_courses (code text primary key check (length(code) between 1 and 30), name text not null, program text not null default '', dept text not null default '', teacher text not null default '', enrolled int not null default 0 check (enrolled between 0 and 5000), active boolean not null default false);
+create table if not exists public.unit_uses (cycle_id int not null references public.unit_cycles(id), hash text not null, grp int not null, primary key (cycle_id, hash, grp));
+alter table public.unit_courses enable row level security; alter table public.unit_uses enable row level security;
+revoke all on public.unit_courses, public.unit_uses from anon, authenticated;
+alter table public.unit_cycles add column if not exists by_course boolean not null default false;
+alter table public.unit_cycles add column if not exists courses jsonb not null default '[]';
+alter table public.unit_texts add column if not exists grp int;
 -- مفتاح الروبوت الذي يرسل التذكير ويأخذ النسخة الاحتياطية (بصمته فقط)، وتاريخ آخر نسخة، وتاريخ إضافة كل مستخدم
 create table if not exists public.unit_robots (one boolean primary key default true check (one), hash text not null);
 alter table public.unit_robots enable row level security;
@@ -40,7 +48,7 @@ do $$ begin if not exists (select 1 from information_schema.columns where table_
   alter table public.unit_staff add column since timestamptz; alter table public.unit_staff alter column since set default now(); end if; end $$;
 
 do $$ declare t text; begin
-  foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins'] loop
+  foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses'] loop
     execute format('alter table public.unit_%s enable row level security', t);
     execute format('revoke all on public.unit_%s from anon, authenticated', t);
   end loop; end $$;
@@ -81,6 +89,7 @@ declare r text := public.unit_need('any'); s boolean := r <> 'qa'; h boolean := 
   return jsonb_build_object('me', jsonb_build_object('email', public.unit_mail(), 'role', r, 'name', (select name from public.unit_staff where email = public.unit_mail())), 'today', current_date,
     'set', (select to_jsonb(x) - 'one' from public.unit_settings x),
     'staff', (select coalesce(jsonb_agg(case when h then to_jsonb(x) else jsonb_build_object('email', x.email, 'name', x.name, 'role', x.role, 'active', x.active) end order by x.role, x.name), '[]') from public.unit_staff x where s and (h or x.role <> 'org')),
+    'courses', (select coalesce(jsonb_agg(to_jsonb(x) order by x.program, x.code), '[]') from public.unit_courses x where s),
     'joins', (select coalesce(jsonb_agg(to_jsonb(x) order by x.at), '[]') from public.unit_joins x where r = 'head' and x.status = 'new'),
     'surveys', (select coalesce(jsonb_agg(case when s then to_jsonb(x) || jsonb_build_object('old', (select coalesce(jsonb_agg(v.ver order by v.ver), '[]') from public.unit_versions v where v.code = x.code)) else jsonb_build_object('code', x.code, 'title', x.title, 'audience', x.audience, 'timing', x.timing) end order by x.code), '[]') from public.unit_surveys x where not x.archived),
     'cycles', (select coalesce(jsonb_agg((case when s then to_jsonb(x) else to_jsonb(x) - array['token','note','checks','goal'] end) || jsonb_build_object('answered', (select count(*) from public.unit_responses a where a.cycle_id = x.id), 'codes', (select count(*) from public.unit_codes a where a.cycle_id = x.id)) order by x.id desc), '[]') from public.unit_cycles x where not x.cancelled and (s or x.step >= 8)),
@@ -90,25 +99,36 @@ declare r text := public.unit_need('any'); s boolean := r <> 'qa'; h boolean := 
     'requests', (select coalesce(jsonb_agg(to_jsonb(x) order by x.id desc), '[]') from public.unit_requests x where s),
     'log', (select coalesce(jsonb_agg(to_jsonb(x)), '[]') from (select at, who, act from public.unit_log where s order by id desc limit 40) x)); end $$;
 
-create or replace function public.unit_results(p_id int) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+drop function if exists public.unit_results(int);
+create or replace function public.unit_results(p_id int, p_grp int default null) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare r text := public.unit_need('any'); c public.unit_cycles; t int; g jsonb; begin
   select * into c from public.unit_cycles where id = p_id; if c.id is null or c.step < 6 or (r = 'qa' and c.step < 8) then raise exception 'النتائج تظهر بعد إغلاق الاستبيان'; end if;
   select count(*) into t from public.unit_responses where cycle_id = p_id;
   if t < c.min_n then return jsonb_build_object('n', t, 'small', true, 'min', c.min_n); end if;
+  if p_grp is null then
   -- المجموعة الصغيرة تُحجب، ومعها الأصغر التالية حتى لا تُستنتج بالطرح
-  with k as (select (o - 1)::int i, e #>> '{}' name, (select count(*) from public.unit_responses s where s.cycle_id = p_id and s.grp = (o - 1)::int) n from jsonb_array_elements(c.groups) with ordinality x(e, o)),
+  with cnt as (select grp, count(*) n from public.unit_responses where cycle_id = p_id group by grp),
+  k as (select (o - 1)::int i, e #>> '{}' name, coalesce(cnt.n, 0) n from jsonb_array_elements(c.groups) with ordinality x(e, o) left join cnt on cnt.grp = (o - 1)::int),
   w as (select k.*, k.n >= c.min_n ok, row_number() over (partition by k.n >= c.min_n order by k.n, k.i) rn from k),
-  z as (select w.*, w.ok and not (w.rn = 1 and (select coalesce(sum(n), 0) from w y where not y.ok) between 1 and c.min_n - 1) show from w)
-  select jsonb_agg(jsonb_build_object('name', name, 'n', case when show then n end, 'axes', case when show then (select jsonb_agg(jsonb_build_object('a', axis, 'm', mean)) from public.unit_axes(p_id, i)) end) order by i) into g from z;
+  z as (select w.*, w.ok and not (w.rn = 1 and (select coalesce(sum(n), 0) from w y where not y.ok) between 1 and c.min_n - 1) show from w),
+  q as (select (o - 1)::int i, e->>'a' a, e->>'k' kd, coalesce(public.unit_int(e->'r'), 0) rv, o from jsonb_array_elements(c.questions) with ordinality x(e, o) where e->>'k' in ('agree','rate','know','gap')),
+  v as (select s.grp, q.a, q.o, q.rv, public.unit_int(case when q.kd in ('know','gap') then s.answers->(q.i::text)->1 else s.answers->(q.i::text) end) v from q join public.unit_responses s on s.cycle_id = p_id),
+  ax as (select grp, a, round(avg(case when v.rv = 1 then 6 - v.v else v.v end), 2) m, min(v.o) o from v where v.v between 1 and 5 group by grp, a),
+  ag as (select grp, jsonb_agg(jsonb_build_object('a', a, 'm', m) order by o) x, round(avg(m), 2) m from ax group by grp)
+  select jsonb_agg(jsonb_build_object('i', z.i, 'name', name, 'n', case when show then n end, 'm', case when show then ag.m end, 'axes', case when show then ag.x end) order by z.i) into g from z left join ag on ag.grp = z.i;
+  else
+    if not c.by_course or r = 'org' then raise exception 'لا يوجد تقرير لهذه المجموعة'; end if;
+    select (x->>'n')::int into t from jsonb_array_elements(public.unit_results(p_id)->'groups') x where (x->>'i')::int = p_grp; if t is null then raise exception 'عدد الإجابات أقل من الحد الأدنى'; end if;
+  end if;
   return jsonb_build_object('n', t, 'min', c.min_n, 'groups', coalesce(g, '[]'),
-    'axes', (select coalesce(jsonb_agg(jsonb_build_object('a', axis, 'm', mean) order by ord), '[]') from public.unit_axes(p_id)),
+    'axes', (select coalesce(jsonb_agg(jsonb_build_object('a', axis, 'm', mean) order by ord), '[]') from public.unit_axes(p_id, p_grp)),
     'items', (select jsonb_agg(jsonb_build_object('i', o - 1, 'd', (select jsonb_object_agg(v, m) from (select v, count(*) m from (
-        select (s.answers->((o - 1)::text)) #>> '{}' v from public.unit_responses s where s.cycle_id = p_id and jsonb_typeof(s.answers->((o - 1)::text)) = 'number'
-        union all select p.po || ':' || (p.pe #>> '{}') from public.unit_responses s, jsonb_array_elements(s.answers->((o - 1)::text)) with ordinality p(pe, po) where s.cycle_id = p_id and jsonb_typeof(s.answers->((o - 1)::text)) = 'array' and e->>'k' <> 'many'
-        union all select pe #>> '{}' from public.unit_responses s, jsonb_array_elements(s.answers->((o - 1)::text)) p(pe) where s.cycle_id = p_id and jsonb_typeof(s.answers->((o - 1)::text)) = 'array' and e->>'k' = 'many') u group by v) y)) order by o) from jsonb_array_elements(c.questions) with ordinality x(e, o)),
-    'overall', (select jsonb_object_agg(v, m) from (select answers->>'s' v, count(*) m from public.unit_responses where cycle_id = p_id and answers ? 's' group by 1) y),
-    'first', (select jsonb_object_agg(v, m) from (select answers->>'p' v, count(*) m from public.unit_responses where cycle_id = p_id and answers ? 'p' group by 1) y),
-    'texts', case when r = 'qa' then '[]'::jsonb else (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'q', q, 'body', body, 'hidden', hidden) order by q, id), '[]') from public.unit_texts where cycle_id = p_id) end); end $$;
+        select (s.answers->((o - 1)::text)) #>> '{}' v from public.unit_responses s where s.cycle_id = p_id and (p_grp is null or s.grp = p_grp) and jsonb_typeof(s.answers->((o - 1)::text)) = 'number'
+        union all select p.po || ':' || (p.pe #>> '{}') from public.unit_responses s, jsonb_array_elements(s.answers->((o - 1)::text)) with ordinality p(pe, po) where s.cycle_id = p_id and (p_grp is null or s.grp = p_grp) and jsonb_typeof(s.answers->((o - 1)::text)) = 'array' and e->>'k' <> 'many'
+        union all select pe #>> '{}' from public.unit_responses s, jsonb_array_elements(s.answers->((o - 1)::text)) p(pe) where s.cycle_id = p_id and (p_grp is null or s.grp = p_grp) and jsonb_typeof(s.answers->((o - 1)::text)) = 'array' and e->>'k' = 'many') u group by v) y)) order by o) from jsonb_array_elements(c.questions) with ordinality x(e, o)),
+    'overall', (select jsonb_object_agg(v, m) from (select answers->>'s' v, count(*) m from public.unit_responses where cycle_id = p_id and (p_grp is null or grp = p_grp) and answers ? 's' group by 1) y),
+    'first', (select jsonb_object_agg(v, m) from (select answers->>'p' v, count(*) m from public.unit_responses where cycle_id = p_id and (p_grp is null or grp = p_grp) and answers ? 'p' group by 1) y),
+    'texts', case when r = 'qa' then '[]'::jsonb else (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'q', q, 'body', body, 'hidden', hidden, 'grp', grp) order by q, id), '[]') from public.unit_texts where cycle_id = p_id and (p_grp is null or grp = p_grp)) end); end $$;
 
 -- ---------- البنك ----------
 create or replace function public.unit_survey_save(p_code text, p jsonb, p_bump boolean default false) returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -138,6 +158,7 @@ declare i int; begin perform public.unit_need('staff');
 create or replace function public.unit_cycle_set(p_id int, p jsonb) returns void language plpgsql security definer set search_path = '' as $$
 declare c public.unit_cycles; begin perform public.unit_need('staff');
   select * into c from public.unit_cycles where id = p_id for update; if c.id is null or c.step > 10 or c.cancelled then raise exception 'الدورة مغلقة'; end if;
+  if c.by_course then p := p - 'groups' - 'group_label'; end if;
   if c.step >= 5 and (p ? 'groups' or p ? 'by_code') then raise exception 'لا تتغير المجموعات أو طريقة الدخول بعد النشر'; end if;
   if c.step <> 6 and p ? 'open_ok' then raise exception 'ليست هذه خطوة التحليل'; end if;
   if c.step <> 7 and p ? 'report_text' then raise exception 'ليست هذه خطوة التقرير'; end if;
@@ -159,6 +180,7 @@ declare c public.unit_cycles; s public.unit_surveys; t int; begin perform public
   if c.step = 2 then perform public.unit_check_q(s.questions); end if;
   if c.step = 3 and (c.reviewer is null or jsonb_array_length(c.checks) <> 8 or c.checks @> '[0]' or c.checks @> '[false]') then raise exception 'أكمل قائمة الفحص واختر المراجع'; end if;
   if c.step = 4 then
+    if c.code in ('ط1','ط8') and jsonb_array_length(c.groups) = 0 then raise exception 'فعّل مقررات الفصل من صفحة «المقررات» أولًا'; end if;
     if c.closes is null or c.closes < current_date then raise exception 'حدد يوم الإغلاق'; end if; if c.invited < 1 then raise exception 'اكتب عدد المدعوين'; end if;
     if c.by_code and not exists (select 1 from public.unit_codes where cycle_id = p_id) then raise exception 'أنشئ رموز المشاركة أولًا'; end if;
     update public.unit_cycles set token = encode(extensions.gen_random_bytes(9), 'hex'), ver = s.ver, questions = s.questions, min_n = s.min_n, plain = s.plain, note = '' where id = p_id; end if;
@@ -167,6 +189,7 @@ declare c public.unit_cycles; s public.unit_surveys; t int; begin perform public
   if c.step = 7 then if btrim(c.report_text) = '' then raise exception 'اكتب تفسير النتائج'; end if;
     update public.unit_cycles set approved_by = public.unit_mail(), approved_at = now(), report_no = coalesce(report_no, to_char(now(), 'YYYY') || '-' || lpad(((select count(*) from public.unit_cycles where report_no like to_char(now(), 'YYYY') || '-%') + 1)::text, 3, '0')) where id = p_id; end if;
   if c.step = 8 and exists (select 1 from public.unit_axes(p_id) a, public.unit_settings w where a.mean < w.low and not exists (select 1 from public.unit_actions x where x.cycle_id = p_id and x.axis = a.axis)) then raise exception 'يوجد محور ضعيف بلا إجراء'; end if;
+  if c.step = 8 and c.by_course and exists (select 1 from jsonb_array_elements(public.unit_results(p_id)->'groups') g, public.unit_settings w where (g->>'m')::numeric < w.low and not exists (select 1 from public.unit_actions x where x.cycle_id = p_id and x.axis = left(g->>'name', 80))) then raise exception 'يوجد مقرر متوسطه تحت الحد بلا إجراء'; end if;
   if c.step = 9 and exists (select 1 from public.unit_actions where cycle_id = p_id and status <> 'done') then raise exception 'توجد إجراءات لم تُنفذ بعد'; end if;
   if c.step = 10 then if btrim(c.say) = '' then raise exception 'اكتب ملخص «قلتم ففعلنا»'; end if; update public.unit_cycles set said_at = now() where id = p_id; end if;
   update public.unit_cycles set step = step + 1, moved_at = now() where id = p_id; perform public.unit_note('الخطوة ' || (c.step + 1) || ': ' || c.title); return c.step + 1; end $$;
@@ -177,6 +200,27 @@ declare a text[] := '{}'; k text; ab text := '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; 
   for i in 1..p_n loop b := extensions.gen_random_bytes(8); k := ''; for j in 0..7 loop k := k || substr(ab, get_byte(b, j) % 30 + 1, 1); end loop; insert into public.unit_codes values (p_id, encode(extensions.digest(k, 'sha256'), 'hex')) on conflict do nothing; a := a || k; end loop;
   perform public.unit_note('إنشاء ' || p_n || ' رمز مشاركة للدورة ' || p_id); return a; end $$;
 create or replace function public.unit_text_set(p_id uuid, p_body text, p_hidden boolean) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('staff'); update public.unit_texts t set body = left(p_body, 1500), hidden = p_hidden from public.unit_cycles c where t.id = p_id and c.id = t.cycle_id and c.step = 6; if not found then raise exception 'المراجعة متاحة في خطوة التحليل فقط'; end if; end $$;
+
+-- ---------- المقررات ----------
+create or replace function public.unit_courses_import(p jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$ declare e jsonb; k text; a int := 0; b int := 0; begin perform public.unit_need('staff');
+  if jsonb_typeof(p) <> 'array' or jsonb_array_length(p) not between 1 and 2000 then raise exception 'لا توجد صفوف صالحة'; end if;
+  for e in select * from jsonb_array_elements(p) loop k := upper(btrim(left(coalesce(e->>'code', ''), 30)));
+    if k = '' then raise exception 'يوجد صف بلا كود مقرر'; end if;
+    if exists (select 1 from public.unit_courses where code = k) then b := b + 1;
+      update public.unit_courses set name = coalesce(nullif(btrim(left(e->>'name', 200)), ''), name), program = coalesce(nullif(btrim(left(e->>'program', 200)), ''), program), dept = coalesce(nullif(btrim(left(e->>'dept', 200)), ''), dept), teacher = coalesce(nullif(btrim(left(e->>'teacher', 150)), ''), teacher), enrolled = coalesce((e->>'enrolled')::int, enrolled), active = coalesce((e->>'active')::boolean, active) where code = k;
+    else if coalesce(btrim(e->>'name'), '') = '' then raise exception 'المقرر % بلا اسم', k; end if; a := a + 1;
+      insert into public.unit_courses values (k, btrim(left(e->>'name', 200)), btrim(left(coalesce(e->>'program', ''), 200)), btrim(left(coalesce(e->>'dept', ''), 200)), btrim(left(coalesce(e->>'teacher', ''), 150)), coalesce((e->>'enrolled')::int, 0), coalesce((e->>'active')::boolean, false)); end if; end loop;
+  perform public.unit_note('المقررات: أُضيف ' || a || '، وعُدّل ' || b); return jsonb_build_object('new', a, 'old', b); end $$;
+create or replace function public.unit_courses_on(p_codes jsonb, p_on boolean) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('staff'); update public.unit_courses set active = p_on where p_codes ? code; perform public.unit_note(case when p_on then 'تفعيل ' else 'إيقاف ' end || jsonb_array_length(p_codes) || ' مقرر'); end $$;
+create or replace function public.unit_course_drop(p_code text) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('head'); delete from public.unit_courses where code = p_code; perform public.unit_note('حذف المقرر ' || p_code); end $$;
+create or replace function public.unit_courses_clear() returns int language plpgsql security definer set search_path = '' as $$ declare n int; begin perform public.unit_need('head'); delete from public.unit_courses where code is not null; get diagnostics n = row_count; perform public.unit_note('مسح قائمة المقررات: ' || n); return n; end $$;
+-- يأخذ نسخة من المقررات المفعلة إلى الدورة، فلا تتغير النتائج لو تغيرت القائمة بعدها
+create or replace function public.unit_cycle_courses(p_id int) returns int language plpgsql security definer set search_path = '' as $$ declare g jsonb; m jsonb; n int; t int; begin perform public.unit_need('staff');
+  if not exists (select 1 from public.unit_cycles where id = p_id and step in (3, 4) and not cancelled) then raise exception 'لا تتغير المقررات بعد النشر'; end if;
+  select jsonb_agg(code || ' ' || name order by program, code), jsonb_agg(jsonb_build_object('c', code, 'n', name, 'p', program, 'd', dept, 't', teacher, 'e', enrolled) order by program, code), count(*), sum(enrolled) into g, m, n, t from public.unit_courses where active;
+  if n = 0 then raise exception 'فعّل مقررات الفصل من صفحة «المقررات» أولًا'; end if; if n > 400 then raise exception 'المقررات المفعلة أكثر من 400'; end if;
+  update public.unit_cycles set by_course = true, group_label = 'المقرر', groups = g, courses = m, invited = case when t > 0 then t else invited end where id = p_id; return n; end $$;
+create or replace function public.unit_course_counts(p_id int) returns jsonb language plpgsql stable security definer set search_path = '' as $$ begin perform public.unit_need('staff'); return (select coalesce(jsonb_object_agg(grp, n), '{}') from (select grp, count(*) n from public.unit_responses where cycle_id = p_id and grp is not null group by grp) x); end $$;
 
 -- ---------- التحسين والاجتماعات والطلبات والمستخدمون ----------
 create or replace function public.unit_action_save(p_id int, p jsonb) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('staff');
@@ -217,7 +261,7 @@ create or replace function public.unit_join_no(p_email text) returns void langua
   update public.unit_joins set status = 'no' where email = p_email; perform public.unit_note('رفض طلب دخول: ' || p_email); end $$;
 
 -- ---------- للمجيبين عن الاستبيان، بلا حساب ----------
-create or replace function public.unit_form(p_token text) returns jsonb language sql stable security definer set search_path = '' as $$ select jsonb_build_object('title', c.title, 'audience', s.audience, 'plain', c.plain, 'open', c.step = 5 and not c.cancelled and c.closes >= current_date, 'closes', c.closes, 'by_code', c.by_code, 'group_label', c.group_label, 'groups', c.groups, 'questions', case when c.step = 5 and c.closes >= current_date then c.questions else '[]'::jsonb end, 'ver', c.ver, 'min', c.min_n, 'unit', (select unit_name from public.unit_settings), 'said', (select coalesce(jsonb_agg(x), '[]') from (select title, say, said_at::date as day from public.unit_cycles where said_at is not null order by said_at desc limit 3) x)) from public.unit_cycles c join public.unit_surveys s using (code) where c.token = p_token $$;
+create or replace function public.unit_form(p_token text) returns jsonb language sql stable security definer set search_path = '' as $$ select jsonb_build_object('title', c.title, 'audience', s.audience, 'plain', c.plain, 'open', c.step = 5 and not c.cancelled and c.closes >= current_date, 'closes', c.closes, 'by_code', c.by_code, 'group_label', c.group_label, 'groups', case when c.by_course then '[]'::jsonb else c.groups end, 'by_course', c.by_course, 'courses', (select coalesce(jsonb_agg(jsonb_build_object('c', x->>'c', 'n', x->>'n', 'p', x->>'p') order by o), '[]') from jsonb_array_elements(c.courses) with ordinality y(x, o)), 'questions', case when c.step = 5 and c.closes >= current_date then c.questions else '[]'::jsonb end, 'ver', c.ver, 'min', c.min_n, 'unit', (select unit_name from public.unit_settings), 'said', (select coalesce(jsonb_agg(x), '[]') from (select title, say, said_at::date as day from public.unit_cycles where said_at is not null order by said_at desc limit 3) x)) from public.unit_cycles c join public.unit_surveys s using (code) where c.token = p_token $$;
 
 create or replace function public.unit_submit(p_token text, p_cid uuid, p_answers jsonb, p_group int default null, p_code text default null) returns text language plpgsql security definer set search_path = '' as $$
 declare c public.unit_cycles; q jsonb; k text; v jsonb; a jsonb := '{}'; i int; r int; m int; o int; begin
@@ -227,10 +271,13 @@ declare c public.unit_cycles; q jsonb; k text; v jsonb; a jsonb := '{}'; i int; 
   if jsonb_array_length(c.groups) > 0 and (p_group is null or p_group not between 0 and jsonb_array_length(c.groups) - 1) then raise exception 'اختر: %', c.group_label; end if;
   if jsonb_typeof(p_answers) <> 'object' or pg_column_size(p_answers) > 60000 then raise exception 'الإجابة غير صحيحة'; end if;
   insert into public.unit_rate values (c.id, date_trunc('minute', now())) on conflict (cycle_id, minute) do update set n = public.unit_rate.n + 1 returning n into r; if r > 150 then raise exception 'ضغط كبير الآن. حاول بعد دقيقة'; end if;
-  if c.by_code then update public.unit_codes set used = true where cycle_id = c.id and hash = encode(extensions.digest(upper(btrim(coalesce(p_code, ''))), 'sha256'), 'hex') and not used; if not found then raise exception 'رمز المشاركة غير صحيح أو استُخدم من قبل'; end if; end if;
+  if c.by_code and c.by_course then
+    k := encode(extensions.digest(upper(btrim(coalesce(p_code, ''))), 'sha256'), 'hex'); update public.unit_codes set used = true where cycle_id = c.id and hash = k; if not found then raise exception 'رمز المشاركة غير صحيح'; end if;
+    insert into public.unit_uses values (c.id, k, p_group) on conflict do nothing; if not found then raise exception 'سبق تقييم هذا المقرر بهذا الرمز'; end if;
+  elsif c.by_code then update public.unit_codes set used = true where cycle_id = c.id and hash = encode(extensions.digest(upper(btrim(coalesce(p_code, ''))), 'sha256'), 'hex') and not used; if not found then raise exception 'رمز المشاركة غير صحيح أو استُخدم من قبل'; end if; end if;
   for i in 0..jsonb_array_length(c.questions) - 1 loop
     q := c.questions->i; k := q->>'k'; v := p_answers->(i::text); continue when v is null or v = 'null';
-    if k = 'text' then if jsonb_typeof(v) = 'string' and btrim(v #>> '{}') <> '' then insert into public.unit_texts (cycle_id, q, body) values (c.id, i, left(v #>> '{}', 1500)); end if;
+    if k = 'text' then if jsonb_typeof(v) = 'string' and btrim(v #>> '{}') <> '' then insert into public.unit_texts (cycle_id, q, body, grp) values (c.id, i, left(v #>> '{}', 1500), case when c.by_course then p_group end); end if;
     elsif k in ('know','gap','match') then
       if jsonb_typeof(v) <> 'array' or jsonb_array_length(v) <> 2 then raise exception 'إجابة غير صحيحة'; end if;
       m := public.unit_int(v->0); o := public.unit_int(v->1);
@@ -241,7 +288,7 @@ declare c public.unit_cycles; q jsonb; k text; v jsonb; a jsonb := '{}'; i int; 
   end loop;
   if public.unit_int(p_answers->'s') between 1 and 5 then a := a || jsonb_build_object('s', public.unit_int(p_answers->'s')); end if;
   if public.unit_int(p_answers->'p') between 0 and 80 then a := a || jsonb_build_object('p', public.unit_int(p_answers->'p')); end if;
-  if btrim(coalesce(p_answers->>'c', '')) <> '' then insert into public.unit_texts (cycle_id, q, body) values (c.id, -1, left(p_answers->>'c', 1500)); end if;
+  if btrim(coalesce(p_answers->>'c', '')) <> '' then insert into public.unit_texts (cycle_id, q, body, grp) values (c.id, -1, left(p_answers->>'c', 1500), case when c.by_course then p_group end); end if;
   if a = '{}' and not exists (select 1 from jsonb_each(p_answers) e where btrim(e.value #>> '{}') <> '') then raise exception 'لم تُجب عن أي سؤال'; end if;
   if (select count(*) from jsonb_array_elements(c.questions) e where e->>'k' = 'top') > 0 and (select count(*) from jsonb_each(a) e where c.questions->(case when e.key ~ '^[0-9]+$' then e.key::int else -999 end)->>'k' = 'top') > 5 then raise exception 'اختر خمسة على الأكثر'; end if;
   insert into public.unit_responses (cycle_id, cid, grp, answers) values (c.id, p_cid, case when jsonb_array_length(c.groups) > 0 then p_group end, a); return 'ok'; end $$;
@@ -255,7 +302,7 @@ create or replace function public.unit_robot(p_key text, p_what text) returns js
   if not exists (select 1 from public.unit_robots where hash = encode(extensions.digest(coalesce(p_key, ''), 'sha256'), 'hex')) then raise exception 'المفتاح غير صحيح'; end if;
   if p_what = 'backup' then
     update public.unit_settings set backup_at = now() where one;
-    foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins'] loop
+    foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses'] loop
       execute format('select coalesce(jsonb_agg(to_jsonb(x)), ''[]'') from public.unit_%s x', t) into x; o := o || jsonb_build_object(t, x); end loop; return o; end if;
   if p_what <> 'mail' then raise exception 'طلب غير معروف'; end if;
   return (with s as (select * from public.unit_staff where active), c as (select * from public.unit_cycles where not cancelled and step < 11), i as (
@@ -271,7 +318,7 @@ create or replace function public.unit_robot(p_key text, p_what text) returns js
       union all select s.email, 'ans-' || q.id || '-' || q.status, 10, 'رد الوحدة على طلبك رقم ' || q.id || ': ' || case q.status when 'yes' then 'مقبول' when 'merge' then 'يُدمج في استبيان قادم' else 'معتذر عنه' end || case when q.reply <> '' then '. ' || q.reply else '' end from s join public.unit_requests q on q.email = s.email where q.status <> 'new' and q.at > now() - interval '30 days')
     select coalesce(jsonb_agg(m), '[]') from (select jsonb_build_object('to', i.email, 'name', (select name from s where s.email = i.email), 'items', jsonb_agg(jsonb_build_object('k', i.k, 't', i.w) order by i.o, i.w)) m from i group by i.email) z); end $$;
 -- تُشغل من SQL Editor فقط، من ملف النسخة الاحتياطية نفسه. تستبدل كل البيانات الحالية
-create or replace function public.unit_restore(p_sure text, j jsonb) returns text language plpgsql security definer set search_path = '' as $$ declare t text; a text[] := array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins']; begin
+create or replace function public.unit_restore(p_sure text, j jsonb) returns text language plpgsql security definer set search_path = '' as $$ declare t text; a text[] := array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses']; begin
   if p_sure is distinct from 'نعم، استبدل كل البيانات الحالية' then raise exception 'لم يُكتب نص التأكيد'; end if;
   if jsonb_array_length(coalesce(j->'surveys', '[]')) = 0 or not exists (select 1 from jsonb_array_elements(coalesce(j->'staff', '[]')) e where e->>'role' = 'head') then raise exception 'ملف النسخة ناقص'; end if;
   foreach t in array a loop execute format('truncate public.unit_%s restart identity cascade', t); end loop;
