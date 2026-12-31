@@ -47,6 +47,9 @@
     });
     if (v('s')) a.s = v('s'); if (v('p') !== null) a.p = v('p'); const c = el.querySelector('[name=c]')?.value.trim(); if (c) a.c = c; return a;
   }
-  W.U = { $, E, FT, get, put, face, rpc, toast, day, form, read, axes, AG, AV };
+  /* الرقم بالصيغة الدولية بلا علامات، أو فراغ إن كان غير صحيح. القاعدة تعيد الفحص بالطريقة نفسها */
+  const ph = s => { s = String(s ?? '').trim(); const d = s.replace(/[٠-٩]/g, x => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, ''), z = d.replace(/^0+/, ''); if (/^0?1[0125]\d{8}$/.test(d)) return '20' + z; if (/^(00)?201[0125]\d{8}$/.test(d)) return z; if (/^(00)?20/.test(d)) return ''; if ((s[0] === '+' || d.startsWith('00')) && /^[1-9]\d{8,14}$/.test(z)) return z; return s[0] !== '0' && /^[1-9]\d{10,14}$/.test(d) ? d : ''; };
+  const nice = p => !p ? '' : /^201\d{9}$/.test(p) ? p.slice(1) : '+' + p, wa = (p, t) => 'https://wa.me/' + (p || '') + '?text=' + encodeURIComponent(t || '');
+  W.U = { $, ph, nice, wa, E, FT, get, put, face, rpc, toast, day, form, read, axes, AG, AV };
   face(get('unit-font'));
 })(window);
