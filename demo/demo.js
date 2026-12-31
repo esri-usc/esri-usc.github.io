@@ -19,7 +19,7 @@
     stamp = ls.get('unit-demo-v'); return true;
   }
   const ready = (async () => {
-    const txt = f => fetch(dir + f + '?v=4').then(r => { if (!r.ok) throw new Error('تعذر تحميل نسخة التدريب'); return r.text(); });
+    const txt = f => fetch(dir + f + '?v=5').then(r => { if (!r.ok) throw new Error('تعذر تحميل نسخة التدريب'); return r.text(); });
     const [{ PGlite }, pre, unit, data] = await Promise.all([import(CDN), txt('pre.sql'), txt('unit.sql'), txt('data.sql')]);
     db = await PGlite.create(); await db.exec(pre); await db.exec(unit.replace(/create extension[^;]*;/, '')); await db.exec(data);
     types = {}; (await db.query("select proname n, proargnames a, array(select format_type(o, null) from unnest(proargtypes::oid[]) o) t from pg_proc where pronamespace = 'public'::regnamespace and proname like 'unit\\_%'")).rows.forEach(r => types[r.n] = Object.fromEntries((r.a || []).map((x, i) => [x, r.t[i]])));
