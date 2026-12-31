@@ -60,6 +60,11 @@ alter table public.unit_devices enable row level security;
 revoke all on public.unit_devices from anon, authenticated;
 -- قوائم الاختيار في نماذج الطلب. الفارغ يعني القائمة الأصلية في الموقع
 alter table public.unit_settings add column if not exists lists jsonb default '{}';
+-- ملفات الدعوات المسلمة للموظفين وما أُرسل منها. لا أسماء ولا أرقام هنا، بل رقم عشوائي لكل شخص يعرفه جهاز الوحدة وحده
+create table if not exists public.unit_batches (token text primary key default encode(extensions.gen_random_bytes(12), 'hex'), cycle_id int not null references public.unit_cycles(id) on delete cascade, who text not null default '', what text not null default '', by_ text not null default '', at timestamptz not null default now(), seen timestamptz, off boolean not null default false);
+create table if not exists public.unit_sends (batch text not null references public.unit_batches(token) on delete cascade, pid text not null check (length(pid) between 6 and 24), st text not null default '' check (st in ('', 'y', 'b')), at timestamptz, primary key (batch, pid));
+alter table public.unit_batches enable row level security; alter table public.unit_sends enable row level security;
+revoke all on public.unit_batches, public.unit_sends from anon, authenticated;
 
 do $$ declare t text; begin
   foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses'] loop
@@ -241,6 +246,25 @@ create or replace function public.unit_cycle_courses(p_id int) returns int langu
   update public.unit_cycles set by_course = true, group_label = 'المقرر', groups = g, courses = m, invited = case when t > 0 then t else invited end where id = p_id; return n; end $$;
 create or replace function public.unit_course_counts(p_id int) returns jsonb language plpgsql stable security definer set search_path = '' as $$ begin perform public.unit_need('staff'); return (select coalesce(jsonb_object_agg(grp, n), '{}') from (select grp, count(*) n from public.unit_responses where cycle_id = p_id and grp is not null group by grp) x); end $$;
 
+-- ---------- ملفات الدعوات ----------
+create or replace function public.unit_batch_new(p_id int, p_who text, p_what text, p_ids jsonb) returns text language plpgsql security definer set search_path = '' as $$ declare k text; begin perform public.unit_need('staff');
+  if not exists (select 1 from public.unit_cycles where id = p_id and step = 5 and not cancelled) then raise exception 'الاستبيان ليس مفتوحًا'; end if;
+  if jsonb_typeof(p_ids) is distinct from 'array' or jsonb_array_length(p_ids) not between 1 and 5000 then raise exception 'القائمة فارغة أو أكبر من 5000'; end if;
+  insert into public.unit_batches (cycle_id, who, what, by_) values (p_id, left(btrim(coalesce(p_who, '')), 80), left(btrim(coalesce(p_what, '')), 200), public.unit_mail()) returning token into k;
+  insert into public.unit_sends (batch, pid) select k, e from jsonb_array_elements_text(p_ids) e on conflict do nothing;
+  perform public.unit_note('إصدار ملف دعوات للدورة ' || p_id || ' فيه ' || jsonb_array_length(p_ids)); return k; end $$;
+-- يستدعيها تطبيق الموظف برمز الملف، بلا حساب. تغير حالة أشخاص الملف فقط
+create or replace function public.unit_batch_report(p_token text, p jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$ declare b public.unit_batches; begin
+  select * into b from public.unit_batches where token = p_token; if not found or b.off then raise exception 'هذا الملف ملغى. راجع الوحدة'; end if;
+  if jsonb_typeof(p) is distinct from 'array' or jsonb_array_length(p) > 500 then raise exception 'طلب غير صحيح'; end if;
+  if not exists (select 1 from public.unit_cycles where id = b.cycle_id and step = 5 and not cancelled) then raise exception 'هذا الاستبيان مغلق'; end if;
+  update public.unit_batches set seen = now() where token = p_token;
+  update public.unit_sends x set st = y.s, at = case when y.s = '' then null else least(now(), greatest(b.at, coalesce(y.t, now()))) end from (select e->>'i' i, case when e->>'s' in ('y', 'b') then e->>'s' else '' end s, case when jsonb_typeof(e->'t') = 'number' and (e->>'t')::numeric between 1e12 and 1e13 then to_timestamp((e->>'t')::numeric / 1000) end t from jsonb_array_elements(p) e) y where x.batch = p_token and x.pid = y.i;
+  return (select jsonb_build_object('n', count(*), 'y', count(*) filter (where st = 'y'), 'b', count(*) filter (where st = 'b')) from public.unit_sends where batch = p_token); end $$;
+create or replace function public.unit_batch_list(p_id int) returns jsonb language plpgsql stable security definer set search_path = '' as $$ begin perform public.unit_need('staff');
+  return (select coalesce(jsonb_agg(jsonb_build_object('token', b.token, 'who', b.who, 'what', b.what, 'at', b.at, 'seen', b.seen, 'off', b.off, 'by', coalesce((select name from public.unit_staff where email = b.by_), ''), 'l', (select jsonb_agg(jsonb_build_object('i', x.pid, 's', x.st, 't', x.at) order by x.at desc nulls last) from public.unit_sends x where x.batch = b.token)) order by b.at desc), '[]') from public.unit_batches b where b.cycle_id = p_id); end $$;
+create or replace function public.unit_batch_off(p_token text) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('staff'); update public.unit_batches set off = true where token = p_token; perform public.unit_note('إلغاء ملف دعوات'); end $$;
+
 -- ---------- التحسين والاجتماعات والطلبات والمستخدمون ----------
 create or replace function public.unit_action_save(p_id int, p jsonb) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('staff');
   if coalesce(btrim(p->>'what'), '') = '' or coalesce(btrim(p->>'who'), '') = '' or nullif(p->>'due', '') is null then raise exception 'اكتب الإجراء والمسؤول والموعد'; end if;
@@ -379,7 +403,7 @@ create or replace function public.unit_restore(p_sure text, j jsonb) returns tex
   return 'تمت الاستعادة: ' || (select count(*) from public.unit_cycles) || ' دورة، ' || (select count(*) from public.unit_responses) || ' إجابة'; end $$;
 
 -- لا يُستدعى من الخارج إلا هذا
-do $$ declare f record; pub text[] := array['unit_form','unit_submit','unit_robot']; inner_ text[] := array['unit_mail','unit_role','unit_need','unit_note','unit_int','unit_axes','unit_check_q','unit_restore','unit_phone']; begin
+do $$ declare f record; pub text[] := array['unit_form','unit_submit','unit_robot','unit_batch_report']; inner_ text[] := array['unit_mail','unit_role','unit_need','unit_note','unit_int','unit_axes','unit_check_q','unit_restore','unit_phone']; begin
   for f in select p.oid::regprocedure sig, proname from pg_proc p where pronamespace = 'public'::regnamespace and proname like 'unit\_%' loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname = any(pub) then execute format('grant execute on function %s to anon, authenticated', f.sig); elsif not f.proname = any(inner_) then execute format('grant execute on function %s to authenticated', f.sig); end if;
