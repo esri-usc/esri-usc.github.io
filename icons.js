@@ -2,6 +2,7 @@
 (function (W) {
   'use strict';
   const K = {
+    'chat': '<path d="M8 40l2.6-8A16 16 0 1 1 17 38.200z"/><path d="M17 21h14M17 28h9" stroke="var(--io,#f0a020)"/>',
     'home': '<path d="M6 23 24 7l18 16"/><path d="M11 19v18a4 4 0 0 0 4 4h18a4 4 0 0 0 4-4V19"/><path d="M18 30l4.5 4.5L31 25.5" stroke="var(--io,#f0a020)"/>',
     'cycles': '<path d="M26.81 7.23A17 17 0 0 1 31.59 8.79"/><path d="M36.13 12.08A17 17 0 0 1 39.08 16.15"/><path d="M40.81 21.49A17 17 0 0 1 40.81 26.51"/><path d="M39.08 31.85A17 17 0 0 1 36.13 35.92"/><path d="M31.59 39.21A17 17 0 0 1 26.81 40.77"/><path d="M21.19 40.77A17 17 0 0 1 16.41 39.21"/><path d="M11.87 35.92A17 17 0 0 1 8.92 31.85"/><path d="M7.19 26.51A17 17 0 0 1 7.19 21.49" stroke="var(--io,#f0a020)"/><path d="M8.92 16.15A17 17 0 0 1 11.87 12.08" stroke="var(--io,#f0a020)"/><path d="M16.41 8.79A17 17 0 0 1 21.19 7.23" stroke="var(--io,#f0a020)"/><circle cx="24" cy="24" r="4.5" fill="var(--io,#f0a020)" stroke="none"/>',
     'bank': '<rect x="6" y="17" width="30" height="25" rx="4"/><path d="M12 17v-3a3 3 0 0 1 3-3h24a3 3 0 0 1 3 3v20a3 3 0 0 1-3 3h-3"/><path d="M29.5 25h.01M29.5 33h.01" stroke="var(--io,#f0a020)" stroke-width="4.5"/><path d="M23 25H13M23 33H13"/>',

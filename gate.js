@@ -1,7 +1,7 @@
 /* الدخول بحساب Google، ثم موافقة رئيس الوحدة. الفحص الحقيقي في القاعدة. */
 (function (W) {
   'use strict';
-  const { $, E, get, put, toast } = U, base = location.href.replace(/[?#].*$/, '').replace(/index\.html$/, '').replace(/(admin|a)\/$/, '');
+  const { $, E, get, put, toast, ph, nice, wa } = U, base = location.href.replace(/[?#].*$/, '').replace(/index\.html$/, '').replace(/(admin|a)\/$/, '');
   const sb = supabase.createClient(UNIT.url, UNIT.key, { auth: { storageKey: 'unit-admin', persistSession: true, detectSessionInUrl: true, flowType: 'pkce' } });
   const root = base.replace(/demo\/$/, ''), rpc = (n, a) => UNIT.local ? UNIT.local(n, a) : live(n, a), live = async (n, a) => { const { data, error } = await sb.rpc(n, a || {}); if (error) throw new Error(/[؀-ۿ]/.test(error.message) ? error.message : 'تعذر الاتصال. تأكد من الإنترنت ثم أعد المحاولة'); return data; };
   const out = async () => { await sb.auth.signOut(); location.reload(); };
@@ -24,12 +24,20 @@
     let h; try { h = await live('unit_home'); } catch (e) { box(`<h2>تعذر فتح المنصة</h2><p>${E(e.message)}</p>${other}`); return null; }
     if (h.role) { if (UNIT.local) { m.innerHTML = '<p>جارٍ تجهيز نسخة التدريب. أول مرة قد تستغرق نصف دقيقة…</p>'; try { h = await UNIT.local('unit_home'); } catch (e) { box(`<h2>تعذر تجهيز نسخة التدريب</h2><p>${E(e.message)}</p>`); return null; } } return h; }
     const me = `<p class="sm mut">الحساب: <bdi>${E(h.email)}</bdi></p>`;
-    if (h.join === 'new') box(`<h2 class="ih">${IC('reminder', 28)}طلبك في انتظار الموافقة</h2><p>وصل الطلب إلى رئيس الوحدة. افتح هذه الصفحة لاحقًا لتعرف النتيجة.</p>${me}<div class="row"><button class="b" id="ref">تحقق الآن</button>${other}</div>`);
-    else if (h.join) box(`<h2>${h.join === 'off' ? 'حسابك موقوف' : 'لم تتم الموافقة على طلبك'}</h2><p>للاستفسار تواصل مع وحدة القياس والتقويم.</p>${me}${other}`);
-    else {
-      box(`<h2>طلب الدخول</h2><p>هذه أول مرة لك هنا. اكتب بياناتك ليوافق عليها رئيس الوحدة.</p>${me}<form id="jf" style="display:grid;gap:14px"><label class="l">الاسم كاملًا<input class="f" id="jn" required minlength="5" maxlength="100" value="${E(s.user.user_metadata?.full_name)}"></label><label class="l">القسم أو جهة العمل<input class="f" id="jo" required maxlength="150"></label><label class="l">لماذا تحتاج الدخول؟ (اختياري)<input class="f" id="jw" maxlength="300"></label><div class="row"><button class="b">أرسل الطلب</button>${other.replace('<button', '<button type="button"')}</div></form>`);
-      $('jf').onsubmit = async e => { e.preventDefault(); try { await live('unit_join', { p: { name: $('jn').value, org: $('jo').value, why: $('jw').value } }); enter(m); } catch (x) { toast(x.message); } };
+    const ask = h.unit_wa ? `<a class="b a" target="_blank" rel="noopener" href="${wa(h.unit_wa, 'السلام عليكم، بخصوص طلب دخولي إلى منصة القياس والتقويم بالبريد ' + h.email)}">${IC('chat', 22)}راسل الوحدة على واتساب</a>` : '';
+    if (h.join === 'new') box(`<h2 class="ih">${IC('reminder', 28)}طلبك في انتظار الموافقة</h2><p>بعد الموافقة يصلك كود التفعيل على رقم واتساب المنتهي بـ <bdi>${E(h.to)}</bdi>. افتح هذه الصفحة واكتبه فيها.</p>${me}<div class="row"><button class="b" id="ref">تحقق الآن</button><button class="b a" id="fix">عدّل بياناتي</button>${ask}${other}</div>`);
+    else if (h.join === 'code') {
+      box(h.late ? `<h2 class="ih">${IC('privacy', 28)}الكود لم يعد صالحًا</h2><p>انتهت مدته أو كثرت المحاولات الخاطئة. اطلب من الوحدة كودًا جديدًا.</p>${me}<div class="row"><button class="b" id="ref">تحقق الآن</button>${ask}${other}</div>`
+        : `<h2 class="ih">${IC('privacy', 28)}اكتب كود التفعيل</h2><p>تمت الموافقة على طلبك. يصلك من الوحدة كود من 6 أرقام على رقم واتساب المنتهي بـ <bdi>${E(h.to)}</bdi>.</p>${me}<form id="af" style="display:grid;gap:12px"><label class="l">كود التفعيل<input class="f" id="ac" dir="ltr" required inputmode="numeric" autocomplete="one-time-code" maxlength="10" style="font-size:24px;letter-spacing:6px;text-align:center"></label><div class="row"><button class="b">فعّل حسابي</button>${ask}${other.replace('<button', '<button type="button"')}</div></form>`);
+      if ($('af')) $('af').onsubmit = async e => { e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true; try { const r = await live('unit_activate', { p_code: $('ac').value }); if (r === 'ok' || r === 'none') return location.reload(); if (r === 'late') return enter(m); toast('الكود غير صحيح. راجع الرسالة'); } catch (x) { toast(x.message); } b.disabled = false; };
     }
+    else if (h.join) box(`<h2>${h.join === 'off' ? 'حسابك موقوف' : 'لم تتم الموافقة على طلبك'}</h2><p>للاستفسار تواصل مع وحدة القياس والتقويم.</p>${me}<div class="row">${ask}${other}</div>`);
+    const form = () => {
+      box(`<h2>طلب الدخول</h2><p>اكتب بياناتك ليراجعها رئيس الوحدة. بعد الموافقة يصلك كود التفعيل على واتساب.</p>${me}<form id="jf" style="display:grid;gap:14px"><label class="l">الاسم كاملًا<input class="f" id="jn" required minlength="5" maxlength="100" autocomplete="name" value="${E(s.user.user_metadata?.full_name)}"></label><label class="l">القسم أو جهة العمل<input class="f" id="jo" required maxlength="150"></label><label class="l">الصفة (اختياري)<input class="f" id="jb" maxlength="100" placeholder="مثل: عضو هيئة تدريس، مدير إدارة"></label><label class="l">رقم الهاتف<input class="f" id="jp" type="tel" dir="ltr" required maxlength="25" autocomplete="tel" placeholder="01001234567"></label><label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="js" checked style="width:21px;height:21px;accent-color:var(--g)">واتساب على الرقم نفسه</label><label class="l" id="jl" hidden>رقم واتساب<input class="f" id="jq" type="tel" dir="ltr" maxlength="25" placeholder="01001234567"></label><label class="l">لماذا تحتاج الدخول؟ (اختياري)<input class="f" id="jw" maxlength="300"></label><p class="sm mut">الرقم خارج مصر يُكتب بكود الدولة، مثل ‎+966501234567. يستخدمه رئيس الوحدة للتواصل بشأن المنصة فقط.</p><div class="row"><button class="b">أرسل الطلب</button>${other.replace('<button', '<button type="button"')}</div></form>`);
+      $('js').onchange = () => { $('jl').hidden = $('js').checked; };
+      $('jf').onsubmit = async e => { e.preventDefault(); const p = ph($('jp').value), q = $('js').checked ? p : ph($('jq').value); if (!p) return toast('رقم الهاتف غير صحيح'); if (!q) return toast('رقم واتساب غير صحيح'); try { await live('unit_join', { p: { name: $('jn').value, org: $('jo').value, job: $('jb').value, phone: p, wa: q, why: $('jw').value } }); enter(m); } catch (x) { toast(x.message); } };
+    };
+    if (!h.join) form(); if ($('fix')) $('fix').onclick = form;
     const r = $('ref'); if (r) r.onclick = () => enter(m).then(x => x && location.reload()); return null;
   }
   const bar = h => { $('tools').innerHTML = `<div class="row np" style="gap:8px"><span class="sm">${E(h.name)}</span><button class="b a" id="gx">خروج</button></div>`; $('gx').onclick = out; };
