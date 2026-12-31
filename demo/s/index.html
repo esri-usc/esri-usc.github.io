@@ -6,7 +6,7 @@
 <header class="hd"><div class="w top"><img src="../../img/usc.webp" width="60" height="60" alt="شعار جامعة مدينة السادات"><img src="../../img/esri.webp" width="60" height="60" alt="شعار معهد الدراسات والبحوث البيئية"><div><h1 id="ttl">استبيان</h1><p>معهد الدراسات والبحوث البيئية · جامعة مدينة السادات</p></div><div id="tools" style="flex:0 1 auto"></div></div><div id="navw"></div></header>
 <main class="w nar" id="m"><p>جارٍ فتح الاستبيان…</p></main>
 <footer><a href="https://mishkatapps.github.io/"><img src="../../img/mishkat.webp" width="661" height="203" loading="lazy" alt="من تطبيقات مشكاة: برمجيات نافعة للهاتف والحاسب"></a></footer>
-<script src="../../config.js?v=3"></script><script src="../demo.js?v=1"></script><script src="../../core.js?v=2"></script>
+<script src="../../config.js?v=3"></script><script src="../demo.js?v=2"></script><script src="../../core.js?v=2"></script>
 <script>{const{$,E,rpc,toast,day,form,read,get,put}=U,T=new URLSearchParams(location.search).get('t')||'',K='unit-s-'+T,m=$('m');let X;
 const end=(h,p)=>m.innerHTML=`<div class="pan"><h2>${h}</h2><p>${p}</p></div>${X?.said?.length?`<section><h2>قلتم ففعلنا</h2><p class="mut">ما تغيّر بعد استبيانات سابقة.</p>${X.said.map(x=>`<article style="border-bottom:1px solid var(--line);padding:14px 0"><h3>${E(x.title)}</h3><p style="white-space:pre-line">${E(x.say)}</p><p class="sm mut">${day(x.day)}</p></article>`).join('')}</section>`:''}`;
 const uid=()=>{let c=get(K+'-id');if(!c){c=crypto.randomUUID();put(K+'-id',c)}return c};

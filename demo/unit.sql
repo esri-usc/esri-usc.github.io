@@ -31,6 +31,14 @@ alter table public.unit_requests add column if not exists email text not null de
 create table if not exists public.unit_plan (month int primary key check (month between 1 and 12), codes text not null default '', work text not null default '');
 create table if not exists public.unit_log (id bigint generated always as identity primary key, at timestamptz not null default now(), who text not null, act text not null);
 
+-- مفتاح الروبوت الذي يرسل التذكير ويأخذ النسخة الاحتياطية (بصمته فقط)، وتاريخ آخر نسخة، وتاريخ إضافة كل مستخدم
+create table if not exists public.unit_robots (one boolean primary key default true check (one), hash text not null);
+alter table public.unit_robots enable row level security;
+revoke all on public.unit_robots from anon, authenticated;
+alter table public.unit_settings add column if not exists backup_at timestamptz;
+do $$ begin if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'unit_staff' and column_name = 'since') then
+  alter table public.unit_staff add column since timestamptz; alter table public.unit_staff alter column since set default now(); end if; end $$;
+
 do $$ declare t text; begin
   foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins'] loop
     execute format('alter table public.unit_%s enable row level security', t);
@@ -188,7 +196,7 @@ create or replace function public.unit_request_reply(p_id int, p_status text, p_
 create or replace function public.unit_staff_save(p_email text, p_name text, p_role text, p_active boolean) returns void language plpgsql security definer set search_path = '' as $$ begin if public.unit_role() is distinct from 'head' then raise exception 'رئيس الوحدة وحده يدير المستخدمين'; end if;
   insert into public.unit_staff values (lower(btrim(p_email)), left(btrim(p_name), 100), p_role, p_active) on conflict (email) do update set name = excluded.name, role = excluded.role, active = excluded.active; delete from public.unit_joins where email = lower(btrim(p_email));
   if not exists (select 1 from public.unit_staff where role = 'head' and active) then raise exception 'يجب أن يبقى رئيس وحدة واحد على الأقل'; end if; perform public.unit_note('المستخدمون: ' || lower(p_email) || ' - ' || p_role || case when p_active then '' else ' (موقوف)' end); end $$;
-create or replace function public.unit_settings_save(p jsonb) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('head'); update public.unit_settings set unit_name = coalesce(nullif(btrim(left(p->>'unit_name', 120)), ''), unit_name), low = least(4.5, greatest(2, coalesce((p->>'low')::numeric, low))), target = least(100, greatest(1, coalesce((p->>'target')::int, target))); perform public.unit_note('تعديل الإعدادات'); end $$;
+create or replace function public.unit_settings_save(p jsonb) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('head'); update public.unit_settings set unit_name = coalesce(nullif(btrim(left(p->>'unit_name', 120)), ''), unit_name), low = least(4.5, greatest(2, coalesce((p->>'low')::numeric, low))), target = least(100, greatest(1, coalesce((p->>'target')::int, target))) where one; perform public.unit_note('تعديل الإعدادات'); end $$;
 create or replace function public.unit_plan_save(p_month int, p_codes text, p_work text) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('head'); update public.unit_plan set codes = left(p_codes, 200), work = left(p_work, 500) where month = p_month; perform public.unit_note('تعديل خطة شهر ' || p_month); end $$;
 
 -- ---------- لكل من وافق عليه رئيس الوحدة ----------
@@ -242,8 +250,37 @@ create or replace function public.unit_ask(p jsonb) returns int language plpgsql
   if (select count(*) from public.unit_requests where email = m and at > now() - interval '1 day') >= 5 then raise exception 'أرسلت 5 طلبات اليوم. أكمل غدًا'; end if;
   insert into public.unit_requests (org, goal, audience, wanted, decision, contact, email) values (left(p->>'org', 150), left(p->>'goal', 1000), left(p->>'audience', 200), left(coalesce(p->>'wanted', ''), 100), left(p->>'decision', 1000), (select name from public.unit_staff where email = m) || case when btrim(coalesce(p->>'contact', '')) = '' then '' else '، ' || left(p->>'contact', 100) end, m) returning id into i; return i; end $$;
 
+-- ---------- التذكير والنسخ الاحتياطي ----------
+create or replace function public.unit_robot(p_key text, p_what text) returns jsonb language plpgsql security definer set search_path = '' as $$ declare o jsonb := '{}'; t text; x jsonb; begin
+  if not exists (select 1 from public.unit_robots where hash = encode(extensions.digest(coalesce(p_key, ''), 'sha256'), 'hex')) then raise exception 'المفتاح غير صحيح'; end if;
+  if p_what = 'backup' then
+    update public.unit_settings set backup_at = now() where one;
+    foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins'] loop
+      execute format('select coalesce(jsonb_agg(to_jsonb(x)), ''[]'') from public.unit_%s x', t) into x; o := o || jsonb_build_object(t, x); end loop; return o; end if;
+  if p_what <> 'mail' then raise exception 'طلب غير معروف'; end if;
+  return (with s as (select * from public.unit_staff where active), c as (select * from public.unit_cycles where not cancelled and step < 11), i as (
+      select s.email, 'join-' || j.email k, 1 o, 'طلب دخول جديد: ' || j.name || '، ' || j.org w from s, public.unit_joins j where s.role = 'head' and j.status = 'new'
+      union all select s.email, 'req-' || q.id, 2, 'طلب استبيان جديد من ' || q.org from s, public.unit_requests q where s.role = 'head' and q.status = 'new'
+      union all select s.email, 'app-' || c.id || '-' || c.step, 3, case c.step when 4 then 'ينتظر اعتمادك استبيان: ' when 7 then 'ينتظر اعتمادك تقرير: ' else 'تنتظر إغلاقك دورة: ' end || c.title from s, c where s.role = 'head' and c.step in (4, 7, 10)
+      union all select s.email, 'rev-' || c.id, 4, 'مطلوب منك مراجعة: ' || c.title from s join c on c.reviewer = s.email where c.step = 3
+      union all select s.email, 'late-' || c.id, 5, 'تأخرت عن موعدها دورة: ' || c.title from s join c on c.owner = s.email where c.due < current_date
+      union all select s.email, 'due-' || c.id, 6, 'ينتهي خلال 3 أيام موعد دورة: ' || c.title from s join c on c.owner = s.email where c.due between current_date and current_date + 3
+      union all select s.email, 'end-' || c.id || '-' || c.closes, 7, case when c.closes < current_date then 'انتهى موعد الإجابة، فأغلق استبيان: ' else 'يُغلق خلال يومين، وأجاب ' || (select count(*) from public.unit_responses a where a.cycle_id = c.id) || ' من ' || c.invited || ' في: ' end || c.title from s join c on c.owner = s.email where c.step = 5 and c.closes <= current_date + 2
+      union all select s.email, 'act-' || a.id || '-' || a.status, 8, case when a.status = 'sent' then 'وصل رد على إجراء: ' else 'إجراء متأخر عند ' || a.who || ': ' end || a.what from public.unit_actions a join public.unit_cycles y on y.id = a.cycle_id join s on s.email = y.owner where a.status = 'sent' or a.status <> 'done' and a.due < current_date
+      union all select s.email, 'in-' || s.since::date, 9, 'تمت الموافقة على دخولك إلى المنصة' from s where s.since > now() - interval '3 days'
+      union all select s.email, 'ans-' || q.id || '-' || q.status, 10, 'رد الوحدة على طلبك رقم ' || q.id || ': ' || case q.status when 'yes' then 'مقبول' when 'merge' then 'يُدمج في استبيان قادم' else 'معتذر عنه' end || case when q.reply <> '' then '. ' || q.reply else '' end from s join public.unit_requests q on q.email = s.email where q.status <> 'new' and q.at > now() - interval '30 days')
+    select coalesce(jsonb_agg(m), '[]') from (select jsonb_build_object('to', i.email, 'name', (select name from s where s.email = i.email), 'items', jsonb_agg(jsonb_build_object('k', i.k, 't', i.w) order by i.o, i.w)) m from i group by i.email) z); end $$;
+-- تُشغل من SQL Editor فقط، من ملف النسخة الاحتياطية نفسه. تستبدل كل البيانات الحالية
+create or replace function public.unit_restore(p_sure text, j jsonb) returns text language plpgsql security definer set search_path = '' as $$ declare t text; a text[] := array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins']; begin
+  if p_sure is distinct from 'نعم، استبدل كل البيانات الحالية' then raise exception 'لم يُكتب نص التأكيد'; end if;
+  if jsonb_array_length(coalesce(j->'surveys', '[]')) = 0 or not exists (select 1 from jsonb_array_elements(coalesce(j->'staff', '[]')) e where e->>'role' = 'head') then raise exception 'ملف النسخة ناقص'; end if;
+  foreach t in array a loop execute format('truncate public.unit_%s restart identity cascade', t); end loop;
+  foreach t in array a loop execute format('insert into public.unit_%s overriding system value select * from jsonb_populate_recordset(null::public.unit_%s, $1)', t, t) using coalesce(j->t, '[]'); end loop;
+  foreach t in array array['cycles','actions','meetings','decisions','requests','log'] loop execute format('select setval(pg_get_serial_sequence(''public.unit_%s'', ''id''), greatest(1, (select coalesce(max(id), 0) from public.unit_%s)), exists (select 1 from public.unit_%s))', t, t, t); end loop;
+  return 'تمت الاستعادة: ' || (select count(*) from public.unit_cycles) || ' دورة، ' || (select count(*) from public.unit_responses) || ' إجابة'; end $$;
+
 -- لا يُستدعى من الخارج إلا هذا
-do $$ declare f record; pub text[] := array['unit_form','unit_submit']; inner_ text[] := array['unit_mail','unit_role','unit_need','unit_note','unit_int','unit_axes','unit_check_q']; begin
+do $$ declare f record; pub text[] := array['unit_form','unit_submit','unit_robot']; inner_ text[] := array['unit_mail','unit_role','unit_need','unit_note','unit_int','unit_axes','unit_check_q','unit_restore']; begin
   for f in select p.oid::regprocedure sig, proname from pg_proc p where pronamespace = 'public'::regnamespace and proname like 'unit\_%' loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname = any(pub) then execute format('grant execute on function %s to anon, authenticated', f.sig); elsif not f.proname = any(inner_) then execute format('grant execute on function %s to authenticated', f.sig); end if;
