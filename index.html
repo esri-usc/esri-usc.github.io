@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>منصة القياس والتقويم</title><meta name="description" content="رأيك يغيّر المعهد: ما نفذناه من آراء الطلاب والعاملين، وطلب استبيان جديد."><link rel="icon" href="img/icon.png"><link rel="apple-touch-icon" href="img/icon.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&display=swap"><link rel="stylesheet" href="site.css?v=1">
+</head><body>
+<header class="hd"><div class="w top"><img src="img/usc.webp" width="60" height="60" alt="شعار جامعة مدينة السادات"><img src="img/esri.webp" width="60" height="60" alt="شعار معهد الدراسات والبحوث البيئية"><div><h1 id="ttl">منصة القياس والتقويم</h1><p>معهد الدراسات والبحوث البيئية · جامعة مدينة السادات</p></div><div id="tools" style="flex:0 1 auto"></div></div><div id="navw"></div></header>
+<main class="w nar" id="m">
+<section><h2>قلتم ففعلنا</h2><p class="mut">ما تغيّر في المعهد بعد استبياناتكم.</p><div id="said"><p>جارٍ التحميل…</p></div></section>
+<section class="pan"><h2>طلب استبيان</h2><p>للأقسام والوحدات داخل المعهد. يصلك الرد خلال 3 أيام عمل.</p>
+<form id="ask"><div style="display:grid;gap:14px"><label class="l">القسم أو الوحدة<input class="f" id="org" required maxlength="150"></label><label class="l">هدف الاستبيان<textarea class="f" id="goal" required maxlength="1000"></textarea></label><label class="l">من سيجيب عنه؟<input class="f" id="audience" required maxlength="200"></label><label class="l">ما القرار الذي ستبنيه على النتيجة؟<textarea class="f" id="decision" required maxlength="1000"></textarea></label><label class="l">الموعد المطلوب<input class="f" id="wanted" maxlength="100"></label><label class="l">اسمك ووسيلة التواصل<input class="f" id="contact" required maxlength="200"></label><button class="b">أرسل الطلب</button></div></form></section>
+<p><a href="admin/">دخول أعضاء الوحدة</a></p></main>
+<footer><a href="https://mishkatapps.github.io/"><img src="img/mishkat.webp" width="661" height="203" loading="lazy" alt="من تطبيقات مشكاة: برمجيات نافعة للهاتف والحاسب"></a></footer>
+<script src="config.js?v=1"></script><script src="core.js?v=1"></script>
+<script>{const{$,E,rpc,toast,day}=U;
+rpc('unit_public').then(d=>{$('ttl').textContent=d.unit;$('said').innerHTML=d.said.map(x=>`<article style="border-bottom:1px solid var(--line);padding:16px 0"><h3>${E(x.title)}</h3><p style="white-space:pre-line">${E(x.say)}</p><p class="sm mut">${day(x.day)}</p></article>`).join('')||'<p>تظهر هنا التحسينات بعد أول دورة استبيانات.</p>'}).catch(e=>$('said').textContent=e.message);
+$('ask').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const p={};['org','goal','audience','decision','wanted','contact'].forEach(k=>p[k]=$(k).value.trim());const n=await rpc('unit_ask',{p});e.target.innerHTML='<p class="note"><b>وصل طلبك برقم '+n+'.</b> احتفظ بالرقم للمتابعة.</p>'}catch(x){toast(x.message);b.disabled=false}}}</script>
+</body></html>
