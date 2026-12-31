@@ -69,6 +69,11 @@
   /* يعيد اسم أول خانة اختير فيها «أخرى» ولم تُكتب، أو تُركت وهي مطلوبة */
   const unpicked = ids => { const i = ids.find(i => { const e = $(i), o = $(i + '-o'); return !o.hidden && !o.value.trim() || e.dataset.pick === 'many' && !picked(i); }); if (!i) return null; const o = $(i + '-o'); if (!o.hidden) o.focus(); else $(i).scrollIntoView({ block: 'center' }); return $(i).dataset.t; };
   D.addEventListener('change', e => { const i = e.target.dataset?.oth; if (!i) return; const x = $(i), o = $(i + '-o'), on = x.dataset.pick === 'one' ? x.value === OT : [...x.querySelectorAll(':checked')].some(y => y.value === OT); if (o.hidden === on) { o.hidden = !on; if (on) o.focus(); else o.value = ''; } });
-  W.U = { LT, LD, list, pick, picked, unpicked, $, ph, nice, wa, E, FT, get, put, face, rpc, toast, day, form, read, axes, AG, AV };
+  /* نص الدعوة ورابطها. x: n الاسم، p الرقم، g رقم البرنامج، m أرقام المقررات، k الرمز، r تذكير */
+  const slink = (f, x, base) => base + 's/?t=' + f.token + (x.m?.length ? '&m=' + x.m.join('.') : x.g >= 0 ? '&p=' + x.g : '') + (x.k ? '#k=' + x.k : '');
+  const mats = (f, x) => { const C = f.courses || [], P = [...new Set(C.map(c => c.p))]; return x.m?.length ? x.m.map(i => C[i]).filter(Boolean) : x.g >= 0 ? C.filter(c => c.p === P[x.g]) : []; };
+  const invite = (f, x, base) => { const L = mats(f, x); return `السلام عليكم${x.n ? ' ' + x.n : ''}،\n${x.r ? 'تذكير: إن كنت شاركت فشكرًا لك، ولا تهتم بهذه الرسالة.\n' : ''}نرجو مشاركتك في استبيان «${f.title}»، حتى ${day(f.closes)}.\n${L.length ? '\nمقرراتك:\n' + L.slice(0, 15).map(c => `- ${c.n} (${c.c})`).join('\n') + (L.length > 15 ? '\n- وباقي مقررات البرنامج' : '') + '\nقيّم كل مقرر مرة واحدة، في نحو 3 دقائق.\n' : 'يستغرق دقائق قليلة.\n'}\nالرابط:\n${slink(f, x, base)}\n${x.k ? `رمزك: ${x.k}، وهو مكتوب داخل الرابط. لا ترسله إلى غيرك.\n` : ''}لا يُحفظ اسمك ${x.k ? 'أو رمزك ' : ''}مع إجابتك.\n${f.unit}، معهد الدراسات والبحوث البيئية`; };
+  const pack = o => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), unpack = s => { try { return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))); } catch { return null; } };
+  W.U = { invite, slink, mats, pack, unpack, LT, LD, list, pick, picked, unpicked, $, ph, nice, wa, E, FT, get, put, face, rpc, toast, day, form, read, axes, AG, AV };
   face(get('unit-font'));
 })(window);

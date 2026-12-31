@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>إرسال دعوة على واتساب</title><meta name="description" content="تجهيز رسالة دعوة واحدة وفتحها في واتساب."><link rel="icon" href="../img/icon-32.png" sizes="32x32"><link rel="apple-touch-icon" href="../img/icon-180.png"><meta name="theme-color" content="#0b5d45"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&display=swap"><link rel="stylesheet" href="../site.css?v=3">
+</head><body>
+<header class="hd"><div class="w top"><img src="../img/usc.webp" width="60" height="60" alt="شعار جامعة مدينة السادات"><img src="../img/esri.webp" width="60" height="60" alt="شعار معهد الدراسات والبحوث البيئية"><div><h1 id="ttl">إرسال دعوة على واتساب</h1><p>معهد الدراسات والبحوث البيئية · جامعة مدينة السادات</p></div><div id="tools" style="flex:0 1 auto"></div></div><div id="navw"></div></header>
+<main class="w nar" id="m"><p>جارٍ تجهيز الرسالة…</p></main>
+<script src="../config.js?v=4"></script><script src="../core.js?v=5"></script>
+<script>{/* بيانات الشخص بعد علامة # فلا تصل إلى أي خادم */
+const{$,E,rpc,wa,invite,unpack,nice}=U,m=$('m'),base=location.href.replace(/w\/(index\.html)?([?#].*)?$/,''),end=(h,p)=>m.innerHTML=`<div class="pan"><h2>${h}</h2><p>${p}</p></div>`;
+(async()=>{const x=unpack(location.hash.slice(1));if(!x?.t)return end('الرابط غير كامل','افتح زر الإرسال من ملف Excel الذي وصلك.');
+const f=await rpc('unit_form',{p_token:x.t});if(!f)return end('الاستبيان غير موجود','راجع وحدة القياس والتقويم.');if(!f.open)return end('هذا الاستبيان مغلق','لا ترسل الرسالة. انتهى موعد المشاركة أو لم يبدأ.');
+const s=invite({...f,token:x.t},x,base),u=wa(UNIT.local?'':x.p,s);
+m.innerHTML=`<div class="pan"><h2>${E(x.n||nice(x.p))}</h2><p>إذا لم يفتح واتساب وحده فاضغط الزر، ثم اضغط إرسال داخل واتساب وارجع إلى ملف Excel.</p>${UNIT.local?'<p class="note">نسخة تدريب: اختر أنت محادثة للتجربة.</p>':''}<p><a class="b" id="go" href="${E(u)}">افتح واتساب</a></p><p style="white-space:pre-line;overflow-wrap:anywhere;background:#fff;border-radius:10px;padding:14px">${E(s)}</p></div>`;
+setTimeout(()=>{location.href=u},300)})().catch(e=>end('تعذر تجهيز الرسالة',E(e.message)))}</script>
+</body></html>
