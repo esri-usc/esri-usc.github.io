@@ -1,5 +1,5 @@
 /* يستقبل ملف Excel المشارَك من واتساب، ويفتح التطبيق بلا إنترنت. لا يخزن أي رد من قاعدة البيانات */
-const C = 'unit-w-2', F = 'unit-w-file';
+const C = 'unit-w-3', F = 'unit-w-file';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('unit-w-') && x !== C && x !== F).map(x => caches.delete(x)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => {
