@@ -54,6 +54,10 @@ alter table public.unit_joins add constraint unit_joins_status_check check (stat
 alter table public.unit_staff add column if not exists org text default '', add column if not exists job text default '', add column if not exists phone text default '', add column if not exists wa text default '', add column if not exists wa_ok boolean default false;
 alter table public.unit_requests add column if not exists name text default '', add column if not exists job text default '', add column if not exists phone text default '', add column if not exists wa text default '';
 alter table public.unit_settings add column if not exists wa text default '';
+-- الدخول برقم واتساب: كل جهاز إضافي يُربط بحساب صاحبه بعد كود يصل إلى رقمه
+create table if not exists public.unit_devices (uid uuid primary key, email text not null references public.unit_staff(email) on delete cascade, at timestamptz not null default now());
+alter table public.unit_devices enable row level security;
+revoke all on public.unit_devices from anon, authenticated;
 
 do $$ declare t text; begin
   foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses'] loop
@@ -68,7 +72,10 @@ select x->>'code', x->>'title', x->>'audience', x->>'timing', x->>'note', (x->>'
 
 -- ---------- أدوات داخلية ----------
 -- لا يُقبل إلا بريد ثبتت ملكيته: حساب Google، أو رمز وصل إلى البريد. الدخول بكلمة مرور مرفوض دائمًا
-create or replace function public.unit_mail() returns text language sql stable set search_path = '' as $$ select case when coalesce(j->>'amr', '') ~ '"(password|anonymous)"' then '' when coalesce(j->'app_metadata'->'providers', '[]') ? 'google' or coalesce(j->>'amr', '') ~ '"(otp|magiclink|email/signup)"' then lower(coalesce(j->>'email', '')) else '' end from (select nullif(current_setting('request.jwt.claims', true), '')::jsonb j) x $$;
+create or replace function public.unit_mail() returns text language sql stable set search_path = '' as $$ select case
+  when coalesce(j->>'is_anonymous', '') = 'true' and coalesce(j->>'sub', '') <> '' then coalesce((select d.email from public.unit_devices d where d.uid = (j->>'sub')::uuid), 'd-' || (j->>'sub') || '@wa.local')
+  when coalesce(j->>'amr', '') ~ '"(password|anonymous)"' or lower(coalesce(j->>'email', '')) like '%@wa.local' then ''
+  when coalesce(j->'app_metadata'->'providers', '[]') ? 'google' or coalesce(j->>'amr', '') ~ '"(otp|magiclink|email/signup)"' then lower(coalesce(j->>'email', '')) else '' end from (select nullif(current_setting('request.jwt.claims', true), '')::jsonb j) x $$;
 create or replace function public.unit_role() returns text language sql stable security definer set search_path = '' as $$ select role from public.unit_staff where email = public.unit_mail() and active $$;
 create or replace function public.unit_need(p text) returns text language plpgsql stable security definer set search_path = '' as $$
 declare r text := public.unit_role(); begin
@@ -100,7 +107,7 @@ declare r text := public.unit_need('any'); s boolean := r <> 'qa'; h boolean := 
     'set', (select to_jsonb(x) - 'one' from public.unit_settings x),
     'staff', (select coalesce(jsonb_agg(case when h then to_jsonb(x) else jsonb_build_object('email', x.email, 'name', x.name, 'role', x.role, 'active', x.active) end order by x.role, x.name), '[]') from public.unit_staff x where s and (h or x.role <> 'org')),
     'courses', (select coalesce(jsonb_agg(to_jsonb(x) order by x.program, x.code), '[]') from public.unit_courses x where s),
-    'joins', (select coalesce(jsonb_agg(to_jsonb(x) - 'pin' || jsonb_build_object('late', coalesce(x.pin_until < now() or x.tries >= 5, false)) order by x.at), '[]') from public.unit_joins x where r = 'head' and x.status in ('new', 'code')),
+    'joins', (select coalesce(jsonb_agg(to_jsonb(x) - 'pin' || jsonb_build_object('late', coalesce(x.pin_until < now() or x.tries >= 5, false), 'acc', (select jsonb_build_object('name', a.name, 'role', a.role, 'active', a.active) from public.unit_staff a where x.email like '%@wa.local' and a.wa = x.wa and a.wa_ok and a.role <> 'head' order by a.active desc, a.since limit 1)) order by x.at), '[]') from public.unit_joins x where r = 'head' and x.status in ('new', 'code')),
     'surveys', (select coalesce(jsonb_agg(case when s then to_jsonb(x) || jsonb_build_object('old', (select coalesce(jsonb_agg(v.ver order by v.ver), '[]') from public.unit_versions v where v.code = x.code)) else jsonb_build_object('code', x.code, 'title', x.title, 'audience', x.audience, 'timing', x.timing) end order by x.code), '[]') from public.unit_surveys x where not x.archived),
     'cycles', (select coalesce(jsonb_agg((case when s then to_jsonb(x) else to_jsonb(x) - array['token','note','checks','goal'] end) || jsonb_build_object('answered', (select count(*) from public.unit_responses a where a.cycle_id = x.id), 'codes', (select count(*) from public.unit_codes a where a.cycle_id = x.id)) order by x.id desc), '[]') from public.unit_cycles x where not x.cancelled and (s or x.step >= 8)),
     'actions', (select coalesce(jsonb_agg(case when s then to_jsonb(x) else to_jsonb(x) - 'token' end order by x.due), '[]') from public.unit_actions x),
@@ -253,7 +260,7 @@ create or replace function public.unit_staff_save(p_email text, p_name text, p_r
     if btrim(coalesce(p_more->>'wa', '')) <> '' and public.unit_phone(p_more->>'wa') = '' or btrim(coalesce(p_more->>'phone', '')) <> '' and public.unit_phone(p_more->>'phone') = '' then raise exception 'رقم الهاتف أو واتساب غير صحيح'; end if;
     update public.unit_staff set wa_ok = coalesce(wa_ok, false) and wa = public.unit_phone(p_more->>'wa'), wa = public.unit_phone(p_more->>'wa'), phone = public.unit_phone(p_more->>'phone'), org = left(btrim(coalesce(p_more->>'org', '')), 150), job = left(btrim(coalesce(p_more->>'job', '')), 100) where email = lower(btrim(p_email)); end if;
   delete from public.unit_joins where email = lower(btrim(p_email));
-  if not exists (select 1 from public.unit_staff where role = 'head' and active) then raise exception 'يجب أن يبقى رئيس وحدة واحد على الأقل'; end if; perform public.unit_note('المستخدمون: ' || lower(p_email) || ' - ' || p_role || case when p_active then '' else ' (موقوف)' end); end $$;
+  if not exists (select 1 from public.unit_staff where role = 'head' and active) then raise exception 'يجب أن يبقى رئيس وحدة واحد على الأقل'; end if; perform public.unit_note('المستخدمون: ' || case when p_email like '%@wa.local' then btrim(p_name) else lower(p_email) end || ' - ' || p_role || case when p_active then '' else ' (موقوف)' end); end $$;
 create or replace function public.unit_settings_save(p jsonb) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('head'); if btrim(coalesce(p->>'wa', '')) <> '' and public.unit_phone(p->>'wa') = '' then raise exception 'رقم واتساب الوحدة غير صحيح'; end if; update public.unit_settings set unit_name = coalesce(nullif(btrim(left(p->>'unit_name', 120)), ''), unit_name), low = least(4.5, greatest(2, coalesce((p->>'low')::numeric, low))), target = least(100, greatest(1, coalesce((p->>'target')::int, target))), wa = case when p ? 'wa' then public.unit_phone(p->>'wa') else wa end where one; perform public.unit_note('تعديل الإعدادات'); end $$;
 create or replace function public.unit_plan_save(p_month int, p_codes text, p_work text) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('head'); update public.unit_plan set codes = left(p_codes, 200), work = left(p_work, 500) where month = p_month; perform public.unit_note('تعديل خطة شهر ' || p_month); end $$;
 
@@ -269,6 +276,8 @@ create or replace function public.unit_join(p jsonb) returns void language plpgs
   if m = '' then raise exception 'ادخل بحسابك أولًا'; end if;
   if exists (select 1 from public.unit_staff where email = m) then raise exception 'حسابك مسجل من قبل'; end if;
   if length(btrim(coalesce(p->>'name', ''))) < 5 or length(btrim(coalesce(p->>'org', ''))) < 2 then raise exception 'اكتب اسمك كاملًا وجهة عملك'; end if;
+  if m like '%@wa.local' then delete from public.unit_joins where email like '%@wa.local' and at < now() - interval '14 days' and email <> m;
+    if (select count(*) from public.unit_joins where wa = public.unit_phone(p->>'wa') and email like '%@wa.local' and email <> m) >= 3 then raise exception 'لهذا الرقم طلبات سابقة. تواصل مع الوحدة'; end if; end if;
   if (select count(*) from public.unit_joins where status = 'new') >= 200 then raise exception 'وصلت طلبات كثيرة. حاول غدًا'; end if;
   if public.unit_phone(p->>'phone') = '' then raise exception 'رقم الهاتف غير صحيح'; end if; if public.unit_phone(p->>'wa') = '' then raise exception 'رقم واتساب غير صحيح'; end if;
   insert into public.unit_joins (email, name, org, why, job, phone, wa) values (m, left(btrim(p->>'name'), 100), left(btrim(p->>'org'), 150), left(coalesce(p->>'why', ''), 300), left(btrim(coalesce(p->>'job', '')), 100), public.unit_phone(p->>'phone'), public.unit_phone(p->>'wa')) on conflict (email) do update set name = excluded.name, org = excluded.org, why = excluded.why, job = excluded.job, phone = excluded.phone, wa = excluded.wa where public.unit_joins.status = 'new'; end $$;
@@ -276,18 +285,23 @@ create or replace function public.unit_join(p jsonb) returns void language plpgs
 create or replace function public.unit_join_ok(p_email text, p_role text) returns text language plpgsql security definer set search_path = '' as $$ declare k text; b bytea := extensions.gen_random_bytes(4); begin
   if public.unit_role() is distinct from 'head' then raise exception 'رئيس الوحدة وحده يدير المستخدمين'; end if;
   if p_role is null or p_role not in ('head','deputy','member','qa','org') then raise exception 'اختر الدور'; end if;
+  if p_email like '%@wa.local' and p_role = 'head' then raise exception 'رئيس الوحدة يدخل بحساب Google أو البريد'; end if;
   k := lpad(((get_byte(b, 0)::bigint * 16777216 + get_byte(b, 1) * 65536 + get_byte(b, 2) * 256 + get_byte(b, 3)) % 1000000)::text, 6, '0');
   update public.unit_joins set status = 'code', role = p_role, pin = encode(extensions.digest(email || k, 'sha256'), 'hex'), pin_until = now() + interval '3 days', tries = 0 where email = p_email and status in ('new', 'code'); if not found then raise exception 'الطلب غير موجود، وربما فُعّل'; end if;
-  perform public.unit_note('الموافقة على دخول ' || p_email || ' وإنشاء كود تفعيل'); return k; end $$;
+  perform public.unit_note('الموافقة على دخول ' || (select name from public.unit_joins where email = p_email) || ' وإنشاء كود تفعيل'); return k; end $$;
 -- يعيد نتيجة ولا يرفع خطأ، حتى تُحفظ المحاولة الخاطئة
-create or replace function public.unit_activate(p_code text) returns text language plpgsql security definer set search_path = '' as $$ declare m text := public.unit_mail(); j public.unit_joins; begin
+create or replace function public.unit_activate(p_code text) returns text language plpgsql security definer set search_path = '' as $$ declare m text := public.unit_mail(); j public.unit_joins; o text; begin
   if m = '' then raise exception 'ادخل بحسابك أولًا'; end if; select * into j from public.unit_joins where email = m and status = 'code' for update; if not found then return 'none'; end if;
   if j.pin_until < now() or j.tries >= 5 then return 'late'; end if;
   if j.pin is distinct from encode(extensions.digest(m || regexp_replace(translate(coalesce(p_code, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'), '[^0-9]', '', 'g'), 'sha256'), 'hex') then update public.unit_joins set tries = tries + 1 where email = m; return case when j.tries >= 4 then 'late' else 'bad' end; end if;
+  if m like '%@wa.local' then select email into o from public.unit_staff where wa = j.wa and wa_ok and active and role <> 'head' order by since limit 1; end if;
+  if o is not null then
+    delete from public.unit_joins where email = m; insert into public.unit_devices (uid, email) values ((nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'sub')::uuid, o) on conflict (uid) do update set email = excluded.email;
+    perform public.unit_note('دخل من جهاز جديد بكود واتساب'); return 'ok'; end if;
   insert into public.unit_staff (email, name, role, active, org, job, phone, wa, wa_ok) values (m, j.name, j.role, true, j.org, j.job, j.phone, j.wa, true) on conflict (email) do nothing;
   delete from public.unit_joins where email = m; perform public.unit_note('فعّل حسابه بكود واتساب'); return 'ok'; end $$;
 create or replace function public.unit_join_no(p_email text) returns void language plpgsql security definer set search_path = '' as $$ begin if public.unit_role() is distinct from 'head' then raise exception 'رئيس الوحدة وحده يدير المستخدمين'; end if;
-  update public.unit_joins set status = 'no' where email = p_email; perform public.unit_note('رفض طلب دخول: ' || p_email); end $$;
+  update public.unit_joins set status = 'no' where email = p_email; perform public.unit_note('رفض طلب دخول: ' || coalesce((select name from public.unit_joins where email = p_email), p_email)); end $$;
 
 -- ---------- للمجيبين عن الاستبيان، بلا حساب ----------
 create or replace function public.unit_form(p_token text) returns jsonb language sql stable security definer set search_path = '' as $$ select jsonb_build_object('title', c.title, 'audience', s.audience, 'plain', c.plain, 'open', c.step = 5 and not c.cancelled and c.closes >= current_date, 'closes', c.closes, 'by_code', c.by_code, 'group_label', c.group_label, 'groups', case when c.by_course then '[]'::jsonb else c.groups end, 'by_course', c.by_course, 'courses', (select coalesce(jsonb_agg(jsonb_build_object('c', x->>'c', 'n', x->>'n', 'p', x->>'p') order by o), '[]') from jsonb_array_elements(c.courses) with ordinality y(x, o)), 'questions', case when c.step = 5 and c.closes >= current_date then c.questions else '[]'::jsonb end, 'ver', c.ver, 'min', c.min_n, 'unit', (select unit_name from public.unit_settings), 'said', (select coalesce(jsonb_agg(x), '[]') from (select title, say, said_at::date as day from public.unit_cycles where said_at is not null order by said_at desc limit 3) x)) from public.unit_cycles c join public.unit_surveys s using (code) where c.token = p_token $$;
@@ -337,7 +351,7 @@ create or replace function public.unit_robot(p_key text, p_what text) returns js
     foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses'] loop
       execute format('select coalesce(jsonb_agg(to_jsonb(x)), ''[]'') from public.unit_%s x', t) into x; o := o || jsonb_build_object(t, x); end loop; return o; end if;
   if p_what <> 'mail' then raise exception 'طلب غير معروف'; end if;
-  return (with s as (select * from public.unit_staff where active), c as (select * from public.unit_cycles where not cancelled and step < 11), i as (
+  return (with s as (select * from public.unit_staff where active and email not like '%@wa.local'), c as (select * from public.unit_cycles where not cancelled and step < 11), i as (
       select s.email, 'join-' || j.email || case j.status when 'new' then '' else j.pin_until::text end k, 1 o, case j.status when 'new' then 'طلب دخول جديد: ' else 'انتهى كود التفعيل قبل استخدامه: ' end || j.name || '، ' || j.org w from s, public.unit_joins j where s.role = 'head' and (j.status = 'new' or j.status = 'code' and (j.pin_until < now() or j.tries >= 5))
       union all select s.email, 'req-' || q.id, 2, 'طلب استبيان جديد من ' || q.org from s, public.unit_requests q where s.role = 'head' and q.status = 'new'
       union all select s.email, 'app-' || c.id || '-' || c.step, 3, case c.step when 4 then 'ينتظر اعتمادك استبيان: ' when 7 then 'ينتظر اعتمادك تقرير: ' else 'تنتظر إغلاقك دورة: ' end || c.title from s, c where s.role = 'head' and c.step in (4, 7, 10)
