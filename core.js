@@ -6,6 +6,7 @@
   const get = k => { try { return localStorage.getItem(k); } catch { return null; } }, put = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { } };
   const face = f => { if (!FT[f]) f = 'Almarai'; if (f !== 'Almarai' && !$('ft-' + f)) { const l = D.createElement('link'); l.id = 'ft-' + f; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=' + f.replace(/ /g, '+') + ':wght@400;700&display=swap'; D.head.append(l); } D.body.style.setProperty('--ff', '"' + f + '"'); };
   async function rpc(fn, args) {
+    if (W.UNIT.local) return W.UNIT.local(fn, args);
     if (!W.UNIT.url) throw new Error('المنصة لم تُربط بقاعدة البيانات بعد');
     let r; try { r = await fetch(W.UNIT.url + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: W.UNIT.key, 'Content-Type': 'application/json' }, body: JSON.stringify(args || {}) }); } catch { throw new Error('لا يوجد اتصال بالإنترنت. حاول مرة أخرى'); }
     const j = await r.json().catch(() => null); if (!r.ok) throw new Error(/[؀-ۿ]/.test(j?.message || '') ? j.message : 'تعذر الاتصال بالخادم. حاول بعد قليل'); return j;
