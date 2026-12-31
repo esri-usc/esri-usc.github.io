@@ -58,6 +58,8 @@ alter table public.unit_settings add column if not exists wa text default '';
 create table if not exists public.unit_devices (uid uuid primary key, email text not null references public.unit_staff(email) on delete cascade, at timestamptz not null default now());
 alter table public.unit_devices enable row level security;
 revoke all on public.unit_devices from anon, authenticated;
+-- قوائم الاختيار في نماذج الطلب. الفارغ يعني القائمة الأصلية في الموقع
+alter table public.unit_settings add column if not exists lists jsonb default '{}';
 
 do $$ declare t text; begin
   foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses'] loop
@@ -262,14 +264,18 @@ create or replace function public.unit_staff_save(p_email text, p_name text, p_r
   delete from public.unit_joins where email = lower(btrim(p_email));
   if not exists (select 1 from public.unit_staff where role = 'head' and active) then raise exception 'يجب أن يبقى رئيس وحدة واحد على الأقل'; end if; perform public.unit_note('المستخدمون: ' || case when p_email like '%@wa.local' then btrim(p_name) else lower(p_email) end || ' - ' || p_role || case when p_active then '' else ' (موقوف)' end); end $$;
 create or replace function public.unit_settings_save(p jsonb) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('head'); if btrim(coalesce(p->>'wa', '')) <> '' and public.unit_phone(p->>'wa') = '' then raise exception 'رقم واتساب الوحدة غير صحيح'; end if; update public.unit_settings set unit_name = coalesce(nullif(btrim(left(p->>'unit_name', 120)), ''), unit_name), low = least(4.5, greatest(2, coalesce((p->>'low')::numeric, low))), target = least(100, greatest(1, coalesce((p->>'target')::int, target))), wa = case when p ? 'wa' then public.unit_phone(p->>'wa') else wa end where one; perform public.unit_note('تعديل الإعدادات'); end $$;
+create or replace function public.unit_lists_save(p jsonb) returns void language plpgsql security definer set search_path = '' as $$ declare o jsonb := '{}'; k text; a jsonb; begin perform public.unit_need('head');
+  foreach k in array array['org','job','goal','audience','decision','wanted'] loop
+    if jsonb_typeof(p->k) = 'array' then select jsonb_agg(v order by n) into a from (select left(btrim(e), 120) v, min(i) n from jsonb_array_elements_text(p->k) with ordinality x(e, i) where btrim(e) <> '' group by 1 order by 2 limit 40) y; if a is not null then o := o || jsonb_build_object(k, a); end if; end if;
+  end loop; update public.unit_settings set lists = o where one; perform public.unit_note('تعديل قوائم الاختيار'); end $$;
 create or replace function public.unit_plan_save(p_month int, p_codes text, p_work text) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('head'); update public.unit_plan set codes = left(p_codes, 200), work = left(p_work, 500) where month = p_month; perform public.unit_note('تعديل خطة شهر ' || p_month); end $$;
 
 -- ---------- لكل من وافق عليه رئيس الوحدة ----------
 drop function if exists public.unit_public();
 create or replace function public.unit_home() returns jsonb language plpgsql stable security definer set search_path = '' as $$ declare m text := public.unit_mail(); r text := public.unit_role(); begin
   if m = '' then raise exception 'ادخل بحسابك أولًا'; end if;
-  if r is null then return jsonb_build_object('role', null, 'email', m, 'join', case when exists (select 1 from public.unit_staff where email = m) then 'off' else (select status from public.unit_joins where email = m) end, 'unit_wa', (select wa from public.unit_settings), 'to', (select right(wa, 3) from public.unit_joins where email = m), 'late', (select coalesce(pin_until < now() or tries >= 5, false) from public.unit_joins where email = m)); end if;
-  return jsonb_build_object('role', r, 'email', m, 'name', (select name from public.unit_staff where email = m), 'unit', (select unit_name from public.unit_settings), 'unit_wa', (select wa from public.unit_settings), 'me', (select jsonb_build_object('org', coalesce(org, ''), 'job', coalesce(job, ''), 'phone', coalesce(phone, ''), 'wa', coalesce(wa, '')) from public.unit_staff where email = m),
+  if r is null then return jsonb_build_object('role', null, 'email', m, 'join', case when exists (select 1 from public.unit_staff where email = m) then 'off' else (select status from public.unit_joins where email = m) end, 'unit_wa', (select wa from public.unit_settings), 'lists', (select coalesce(lists, '{}') from public.unit_settings), 'to', (select right(wa, 3) from public.unit_joins where email = m), 'late', (select coalesce(pin_until < now() or tries >= 5, false) from public.unit_joins where email = m)); end if;
+  return jsonb_build_object('role', r, 'email', m, 'name', (select name from public.unit_staff where email = m), 'unit', (select unit_name from public.unit_settings), 'unit_wa', (select wa from public.unit_settings), 'lists', (select coalesce(lists, '{}') from public.unit_settings), 'me', (select jsonb_build_object('org', coalesce(org, ''), 'job', coalesce(job, ''), 'phone', coalesce(phone, ''), 'wa', coalesce(wa, '')) from public.unit_staff where email = m),
     'said', (select coalesce(jsonb_agg(x), '[]') from (select title, say, said_at::date as day from public.unit_cycles where said_at is not null order by said_at desc limit 12) x),
     'mine', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'goal', x.goal, 'status', x.status, 'reply', x.reply, 'day', x.at::date) order by x.id desc), '[]') from public.unit_requests x where x.email = m)); end $$;
 create or replace function public.unit_join(p jsonb) returns void language plpgsql security definer set search_path = '' as $$ declare m text := public.unit_mail(); begin

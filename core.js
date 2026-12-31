@@ -50,6 +50,25 @@
   /* الرقم بالصيغة الدولية بلا علامات، أو فراغ إن كان غير صحيح. القاعدة تعيد الفحص بالطريقة نفسها */
   const ph = s => { s = String(s ?? '').trim(); const d = s.replace(/[٠-٩]/g, x => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, ''), z = d.replace(/^0+/, ''); if (/^0?1[0125]\d{8}$/.test(d)) return '20' + z; if (/^(00)?201[0125]\d{8}$/.test(d)) return z; if (/^(00)?20/.test(d)) return ''; if ((s[0] === '+' || d.startsWith('00')) && /^[1-9]\d{8,14}$/.test(z)) return z; return s[0] !== '0' && /^[1-9]\d{10,14}$/.test(d) ? d : ''; };
   const nice = p => !p ? '' : /^201\d{9}$/.test(p) ? p.slice(1) : '+' + p, wa = (p, t) => 'https://wa.me/' + (p || '') + '?text=' + encodeURIComponent(t || '');
-  W.U = { $, ph, nice, wa, E, FT, get, put, face, rpc, toast, day, form, read, axes, AG, AV };
+  /* قوائم الاختيار الأصلية. يعدلها رئيس الوحدة من الإعدادات، و«أخرى» تُضاف دائمًا */
+  const LT = { org: 'القسم أو الجهة', job: 'الصفة', goal: 'هدف الاستبيان', audience: 'من سيجيب', decision: 'القرار المنتظر', wanted: 'الموعد المطلوب' }, LD = {
+    org: ['إدارة المعهد', 'الدراسات العليا', 'شؤون الطلاب', 'وحدة ضمان الجودة', 'المكتبة', 'المعامل', 'خدمة المجتمع وتنمية البيئة', 'رعاية الشباب', 'الموارد البشرية', 'جهة خارج المعهد'],
+    job: ['رئيس قسم', 'عضو هيئة تدريس', 'هيئة معاونة', 'مدير إدارة أو وحدة', 'موظف', 'طالب دراسات عليا', 'ممثل جهة خارجية'],
+    goal: ['قياس الرضا عن خدمة', 'تقييم مقرر أو برنامج', 'تقييم تدريب أو فعالية', 'تحديد احتياجات', 'قياس احتياج سوق العمل', 'أخذ الرأي في مقترح أو قرار', 'متابعة أثر تحسين سابق'],
+    audience: ['الطلاب', 'الخريجون', 'أعضاء هيئة التدريس', 'الهيئة المعاونة', 'العاملون بالمعهد', 'جهات التوظيف', 'المجتمع والجهات الخارجية', 'المشاركون في فعالية'],
+    decision: ['تحسين خدمة قائمة', 'تعديل مقرر أو برنامج', 'وضع خطة تدريب', 'تعديل مواعيد أو إجراءات', 'توفير أجهزة أو موارد', 'بدء نشاط أو برنامج جديد', 'إعداد تقرير للجودة أو الاعتماد'],
+    wanted: ['في أقرب وقت', 'خلال أسبوعين', 'خلال شهر', 'قبل نهاية الفصل الدراسي', 'مع بداية الفصل القادم'] }, OT = 'أخرى';
+  const list = (L, k) => (L?.[k]?.length ? L[k] : LD[k]).filter(x => x !== OT);
+  /* اختيار واحد مع «أخرى»، أو عدة اختيارات (many) */
+  function pick(id, t, o, v, x = {}) {
+    v = v || ''; const oth = v && !o.includes(v), box = (hid, val) => `<input class="f" id="${id}-o" aria-label="اكتب: ${E(t)}" placeholder="اكتبها هنا" maxlength="${x.max || 150}" value="${E(val)}" ${hid ? 'hidden' : ''}>`;
+    if (x.many) return `<fieldset style="margin:0" id="${id}" data-pick="many" data-t="${E(t)}"><legend style="font-size:16px">${t} <span class="sm mut" style="font-weight:400">(يمكن اختيار أكثر من إجابة)</span></legend><div class="op" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">${[...o, OT].map(y => `<label><input type="checkbox" name="${id}" value="${E(y)}" data-oth="${id}"><span>${E(y)}</span></label>`).join('')}</div><div style="margin-top:8px">${box(1, '')}</div></fieldset>`;
+    return `<div style="display:grid;gap:8px"><label class="l">${t}<select class="f" id="${id}" data-pick="one" data-oth="${id}" data-t="${E(t)}" ${x.opt ? '' : 'required'}><option value="">اختر</option>${[...o, OT].map(y => `<option ${y === v || oth && y === OT ? 'selected' : ''}>${E(y)}</option>`).join('')}</select></label>${box(!oth, oth ? v : '')}</div>`;
+  }
+  const picked = id => { const e = $(id), o = $(id + '-o').value.trim(); if (e.dataset.pick === 'one') return e.value === OT ? o : e.value; return [...e.querySelectorAll(':checked')].map(x => x.value === OT ? o : x.value).filter(Boolean).join('، '); };
+  /* يعيد اسم أول خانة اختير فيها «أخرى» ولم تُكتب، أو تُركت وهي مطلوبة */
+  const unpicked = ids => { const i = ids.find(i => { const e = $(i), o = $(i + '-o'); return !o.hidden && !o.value.trim() || e.dataset.pick === 'many' && !picked(i); }); if (!i) return null; const o = $(i + '-o'); if (!o.hidden) o.focus(); else $(i).scrollIntoView({ block: 'center' }); return $(i).dataset.t; };
+  D.addEventListener('change', e => { const i = e.target.dataset?.oth; if (!i) return; const x = $(i), o = $(i + '-o'), on = x.dataset.pick === 'one' ? x.value === OT : [...x.querySelectorAll(':checked')].some(y => y.value === OT); if (o.hidden === on) { o.hidden = !on; if (on) o.focus(); else o.value = ''; } });
+  W.U = { LT, LD, list, pick, picked, unpicked, $, ph, nice, wa, E, FT, get, put, face, rpc, toast, day, form, read, axes, AG, AV };
   face(get('unit-font'));
 })(window);
