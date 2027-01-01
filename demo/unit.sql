@@ -86,9 +86,13 @@ insert into public.unit_refs (id, grp, title, note, url, sort) values
 ($r$l-ctr$r$,$r$لوائح ونظم$r$,$r$لائحة مركز القياس والتقويم، بنها$r$,$r$علاقة المركز بوحدات الكليات.$r$,$r$https://www.fmed.bu.edu.eg/images/unit/1022020/6.pdf$r$,25),
 ($r$l-kma$r$,$r$لوائح ونظم$r$,$r$لائحة وحدة القياس والتقويم، المعهد العالي بكينج مريوط$r$,$r$تشمل لجنة الاستبيانات والسرية.$r$,$r$https://kma.edu.eg/img/art-ga/meu/admin-regulations.pdf$r$,30)
 on conflict (id) do nothing;
+-- طلبات التطوير: خطابات جاهزة للإدارات، ومتابعة إرسالها والرد عليها
+create table if not exists public.unit_letters (id text primary key default gen_random_uuid()::text, grp text not null, title text not null, span text not null default 'next' check (span in ('now','next','full')), toward text not null default '', goal text not null default '', body text not null, status text not null default 'draft' check (status in ('draft','sent','yes','no','done')), no text not null default '', sent date, reply text not null default '', sort int not null default 900, at timestamptz not null default now(), who text not null default '');
+alter table public.unit_letters enable row level security;
+revoke all on public.unit_letters from anon, authenticated;
 
 do $$ declare t text; begin
-  foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses','refs'] loop
+  foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses','refs','letters'] loop
     execute format('alter table public.unit_%s enable row level security', t);
     execute format('revoke all on public.unit_%s from anon, authenticated', t);
   end loop; end $$;
@@ -332,6 +336,17 @@ create or replace function public.unit_ref_save(p_id text, p jsonb) returns text
   if i is null then if (select count(*) from public.unit_refs) >= 300 then raise exception 'عدد المراجع كبير. احذف القديم أولًا'; end if; insert into public.unit_refs (grp, title, note, url, body, who) values (g, t, btrim(left(coalesce(p->>'note', ''), 400)), u, b, coalesce(public.unit_mail(), '')) returning id into i;
   else update public.unit_refs set grp = g, title = t, note = btrim(left(coalesce(p->>'note', ''), 400)), url = u, body = b, at = now(), who = coalesce(public.unit_mail(), '') where id = p_id returning id into i; if i is null then raise exception 'المرجع غير موجود'; end if; end if; perform public.unit_note('حفظ مرجع: ' || t); return i; end $$;
 create or replace function public.unit_ref_drop(p_id text) returns void language plpgsql security definer set search_path = '' as $$ declare t text; begin perform public.unit_need('head'); delete from public.unit_refs where id = p_id returning title into t; if t is not null then perform public.unit_note('حذف مرجع: ' || t); end if; end $$;
+-- طلبات التطوير: يقرؤها فريق الوحدة، ويعدلها رئيس الوحدة ونائبه
+create or replace function public.unit_letters_list(p_full boolean default false) returns jsonb language plpgsql stable security definer set search_path = '' as $$ begin perform public.unit_need('staff');
+  return (select coalesce(jsonb_agg(case when p_full then to_jsonb(l) else to_jsonb(l) - 'body' - 'who' end order by l.sort, l.at, l.title), '[]') from public.unit_letters l); end $$;
+create or replace function public.unit_letter_save(p_id text, p jsonb) returns text language plpgsql security definer set search_path = '' as $$ declare i text := p_id; t text := btrim(left(coalesce(p->>'title', ''), 200)); g text := btrim(left(coalesce(p->>'grp', ''), 80)); b text := btrim(coalesce(p->>'body', '')); sp text := coalesce(p->>'span', 'next'); begin perform public.unit_need('head');
+  if t = '' or g = '' or b = '' then raise exception 'اكتب القسم والموضوع ونص الطلب'; end if; if length(b) > 60000 then raise exception 'النص طويل جدًا. قسّمه إلى طلبين'; end if; if sp not in ('now','next','full') then raise exception 'اختر المدى'; end if;
+  if i is null then if (select count(*) from public.unit_letters) >= 300 then raise exception 'عدد الطلبات كبير. احذف القديم أولًا'; end if; insert into public.unit_letters (grp, title, span, toward, goal, body, who) values (g, t, sp, btrim(left(coalesce(p->>'toward', ''), 200)), btrim(left(coalesce(p->>'goal', ''), 400)), b, coalesce(public.unit_mail(), '')) returning id into i;
+  else update public.unit_letters set grp = g, title = t, span = sp, toward = btrim(left(coalesce(p->>'toward', ''), 200)), goal = btrim(left(coalesce(p->>'goal', ''), 400)), body = b, at = now(), who = coalesce(public.unit_mail(), '') where id = p_id returning id into i; if i is null then raise exception 'الطلب غير موجود'; end if; end if; perform public.unit_note('حفظ طلب تطوير: ' || t); return i; end $$;
+create or replace function public.unit_letter_mark(p_id text, p jsonb) returns void language plpgsql security definer set search_path = '' as $$ declare t text; st text := coalesce(p->>'status', 'draft'); begin perform public.unit_need('head');
+  if st not in ('draft','sent','yes','no','done') then raise exception 'اختر حالة الطلب'; end if; if st = 'sent' and coalesce(p->>'sent', '') = '' then raise exception 'اكتب تاريخ الإرسال'; end if;
+  update public.unit_letters set status = st, no = btrim(left(coalesce(p->>'no', ''), 60)), sent = nullif(p->>'sent', '')::date, reply = btrim(left(coalesce(p->>'reply', ''), 2000)) where id = p_id returning title into t; if t is null then raise exception 'الطلب غير موجود'; end if; perform public.unit_note('متابعة طلب تطوير: ' || t); end $$;
+create or replace function public.unit_letter_drop(p_id text) returns void language plpgsql security definer set search_path = '' as $$ declare t text; begin perform public.unit_need('head'); delete from public.unit_letters where id = p_id returning title into t; if t is not null then perform public.unit_note('حذف طلب تطوير: ' || t); end if; end $$;
 create or replace function public.unit_plan_save(p_month int, p_codes text, p_work text) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('head'); update public.unit_plan set codes = left(p_codes, 200), work = left(p_work, 500) where month = p_month; perform public.unit_note('تعديل خطة شهر ' || p_month); end $$;
 
 -- ---------- لكل من وافق عليه رئيس الوحدة ----------
@@ -418,7 +433,7 @@ create or replace function public.unit_robot(p_key text, p_what text) returns js
   if not exists (select 1 from public.unit_robots where hash = encode(extensions.digest(coalesce(p_key, ''), 'sha256'), 'hex')) then raise exception 'المفتاح غير صحيح'; end if;
   if p_what = 'backup' then
     update public.unit_settings set backup_at = now() where one;
-    foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses','refs'] loop
+    foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses','refs','letters'] loop
       execute format('select coalesce(jsonb_agg(to_jsonb(x)), ''[]'') from public.unit_%s x', t) into x; o := o || jsonb_build_object(t, x); end loop; return o; end if;
   if p_what <> 'mail' then raise exception 'طلب غير معروف'; end if;
   return (with s as (select * from public.unit_staff where active and email not like '%@wa.local'), c as (select * from public.unit_cycles where not cancelled and step < 11), i as (
@@ -434,10 +449,10 @@ create or replace function public.unit_robot(p_key text, p_what text) returns js
       union all select s.email, 'ans-' || q.id || '-' || q.status, 10, 'رد الوحدة على طلبك رقم ' || q.id || ': ' || case q.status when 'yes' then 'مقبول' when 'merge' then 'يُدمج في استبيان قادم' else 'معتذر عنه' end || case when q.reply <> '' then '. ' || q.reply else '' end from s join public.unit_requests q on q.email = s.email where q.status <> 'new' and q.at > now() - interval '30 days')
     select coalesce(jsonb_agg(m), '[]') from (select jsonb_build_object('to', i.email, 'name', (select name from s where s.email = i.email), 'items', jsonb_agg(jsonb_build_object('k', i.k, 't', i.w) order by i.o, i.w)) m from i group by i.email) z); end $$;
 -- تُشغل من SQL Editor فقط، من ملف النسخة الاحتياطية نفسه. تستبدل كل البيانات الحالية
-create or replace function public.unit_restore(p_sure text, j jsonb) returns text language plpgsql security definer set search_path = '' as $$ declare t text; a text[] := array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses','refs']; begin
+create or replace function public.unit_restore(p_sure text, j jsonb) returns text language plpgsql security definer set search_path = '' as $$ declare t text; a text[] := array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses','refs','letters']; begin
   if p_sure is distinct from 'نعم، استبدل كل البيانات الحالية' then raise exception 'لم يُكتب نص التأكيد'; end if;
   if jsonb_array_length(coalesce(j->'surveys', '[]')) = 0 or not exists (select 1 from jsonb_array_elements(coalesce(j->'staff', '[]')) e where e->>'role' = 'head') then raise exception 'ملف النسخة ناقص'; end if;
-  if not j ? 'refs' then a := array_remove(a, 'refs'); end if;
+  if not j ? 'refs' then a := array_remove(a, 'refs'); end if; if not j ? 'letters' then a := array_remove(a, 'letters'); end if;
   foreach t in array a loop execute format('truncate public.unit_%s restart identity cascade', t); end loop;
   foreach t in array a loop execute format('insert into public.unit_%s overriding system value select * from jsonb_populate_recordset(null::public.unit_%s, $1)', t, t) using coalesce(j->t, '[]'); end loop;
   foreach t in array array['cycles','actions','meetings','decisions','requests','log'] loop execute format('select setval(pg_get_serial_sequence(''public.unit_%s'', ''id''), greatest(1, (select coalesce(max(id), 0) from public.unit_%s)), exists (select 1 from public.unit_%s))', t, t, t); end loop;

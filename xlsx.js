@@ -5,13 +5,13 @@
   const col = n => { let s = ''; for (n++; n; n = (n - 1) / 26 | 0) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
   const T = (() => { const t = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ c >>> 1 : c >>> 1; t[i] = c >>> 0; } return t; })();
   const crc = b => { let c = ~0; for (const x of b) c = T[(c ^ x) & 255] ^ c >>> 8; return ~c >>> 0; };
-  function zip(files) {
+  function zip(files, mime) {
     const out = [], dir = []; let at = 0; const put = (a, l) => { const b = new Uint8Array(l), v = new DataView(b.buffer); let o = 0; for (const [n, z] of a) { z === 2 ? v.setUint16(o, n, true) : v.setUint32(o, n, true); o += z; } return b; };
     for (const [n, s] of files) {
-      const N = en.encode(n), d = en.encode(s), c = crc(d), h = [[20, 2], [0x800, 2], [0, 2], [0, 2], [0x5c21, 2], [c, 4], [d.length, 4], [d.length, 4], [N.length, 2], [0, 2]];
+      const N = en.encode(n), d = typeof s === 'string' ? en.encode(s) : s, c = crc(d), h = [[20, 2], [0x800, 2], [0, 2], [0, 2], [0x5c21, 2], [c, 4], [d.length, 4], [d.length, 4], [N.length, 2], [0, 2]];
       out.push(put([[0x04034b50, 4], ...h], 30), N, d); dir.push(put([[0x02014b50, 4], [20, 2], ...h, [0, 2], [0, 2], [0, 2], [0, 4], [at, 4]], 46), N); at += 30 + N.length + d.length;
     }
-    const L = dir.reduce((a, x) => a + x.length, 0); return new Blob([...out, ...dir, put([[0x06054b50, 4], [0, 2], [0, 2], [files.length, 2], [files.length, 2], [L, 4], [at, 4], [0, 2]], 22)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const L = dir.reduce((a, x) => a + x.length, 0); return new Blob([...out, ...dir, put([[0x06054b50, 4], [0, 2], [0, 2], [files.length, 2], [files.length, 2], [L, 4], [at, 4], [0, 2]], 22)], { type: mime || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
   /* الأنماط: 0 نص، 1 عنوان جدول، 2 عنوان كبير، 3 زر إرسال، 4 نص من اليسار، 5 خانة تُملأ، 6 ملاحظة، 7 غامق، 8 زر كبير، 9 خانة إدخال كبيرة، 10 عنوان خانة، 11 قيمة كبيرة، 12 قيمة */
   const xf = (f, l, b, a, n) => `<xf numFmtId="${n || 0}" fontId="${f}" fillId="${l}" borderId="${b}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1" applyNumberFormat="1"><alignment ${a}/></xf>`;
@@ -42,5 +42,5 @@
     return out;
   }
   const rowsOf = (sh, S, tx) => [...sh.getElementsByTagName('row')].map(r => { const o = []; [...r.getElementsByTagName('c')].forEach((c, i) => { const a = (c.getAttribute('r') || '').replace(/\d/g, ''), k = a ? [...a].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0) - 1 : i, t = c.getAttribute('t'), y = c.getElementsByTagName('v')[0]?.textContent ?? ''; o[k] = (t === 's' ? S[+y] : t === 'inlineStr' ? tx(c) : /^\d+(\.\d+)?E\+?\d+$/i.test(y) ? String(Math.round(+y)) : y) || ''; }); return Array.from(o, x => String(x ?? '').trim()); }).filter(r => r.some(Boolean));
-  W.XL = { make, read };
+  W.XL = { make, read, zip };
 })(window);
