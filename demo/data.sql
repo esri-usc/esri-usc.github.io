@@ -73,3 +73,6 @@ create or replace function demo_fill() returns void language plpgsql as $$ decla
   insert into unit_decisions (meeting_id, what, who, due, done) values (1,'نشر دليل التقديم على الموقع','أ. منى',current_date - 20,true),(1,'مخاطبة 3 شركات لصيانة المعامل','أ. كريم',current_date - 5,false);
   update unit_cycles set report_no = extract(year from approved_at)::int || '-' || lpad(id::text, 3, '0') where report_no is not null;
   update unit_log l set at = now() - (select max(id) - l.id from unit_log) * interval '5 hours'; delete from unit_rate; end $$;
+
+insert into unit_refs (id, grp, title, note, body, sort) values ('demo-doc','مقارنات ودراسات','نموذج تقرير مقارنة (تدريب)','مثال خيالي يوضح شكل التقرير داخل المنصة.',E'## الخلاصة\nهذا **نص تجريبي**. التقارير الفعلية تظهر في المنصة للمستخدمين المسجلين فقط.\n\n- أقوى محور: التنظيم.\n- أضعف محور: الإعلان المبكر.\n\n## المقارنة\n\n| الموضوع | الجهة الأولى | عندنا |\n| --- | --- | --- |\n| زمن الاستبيان | 10 دقائق | 3 دقائق |\n| إعلان النتيجة | غير موجود | موجود |\n',1) on conflict do nothing;
+update unit_refs set sort = sort where true;

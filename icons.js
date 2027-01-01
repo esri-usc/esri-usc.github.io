@@ -12,6 +12,7 @@
     'rep': '<path d="M12 6h17l9 9v23a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4z"/><path d="M29 6v9h9"/><path d="M31 24H19M31 31H23" stroke="var(--io,#f0a020)"/>',
     'meet': '<circle cx="24" cy="15" r="5"/><circle cx="9.5" cy="20" r="3.5"/><circle cx="38.5" cy="20" r="3.5"/><path d="M15 34c0-6 3-10 9-10s9 4 9 10"/><path d="M5 40h38" stroke="var(--io,#f0a020)"/><path d="M4 33c0-3 2-5 5-5M44 33c0-3-2-5-5-5"/>',
     'req': '<path d="M42 28v9a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4v-9"/><path d="M6 28h10l3 5h10l3-5h10"/><path d="M24 6v17M17 16l7 7 7-7" stroke="var(--io,#f0a020)"/>',
+    'ref': '<path d="M8 8h8v33H8zM16 8h8v33h-8z"/><path d="M28 11l7.500-2L43 38l-7.500 2z" stroke="var(--io,#f0a020)"/><path d="M4 41h24"/>',
     'set': '<path d="M6 12h22M38 12h4M6 24h5M21 24h21M6 36h16M32 36h10"/><circle cx="33" cy="12" r="5" stroke="var(--io,#f0a020)"/><circle cx="16" cy="24" r="5" stroke="var(--io,#f0a020)"/><circle cx="27" cy="36" r="5" stroke="var(--io,#f0a020)"/>',
     '1': '<circle cx="24" cy="24" r="17"/><circle cx="24" cy="24" r="9"/><circle cx="24" cy="24" r="2.5" fill="var(--io,#f0a020)" stroke="none"/><path d="M24 24 40 8" stroke="var(--io,#f0a020)"/>',
     '2': '<path d="M31 8l9 9-22 22-11 2 2-11z"/><path d="M26 13l9 9"/><path d="M28 41h14" stroke="var(--io,#f0a020)"/>',

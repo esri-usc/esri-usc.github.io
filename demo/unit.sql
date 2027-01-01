@@ -66,9 +66,29 @@ create table if not exists public.unit_batches (token text primary key default e
 create table if not exists public.unit_sends (batch text not null references public.unit_batches(token) on delete cascade, pid text not null check (length(pid) between 6 and 24), st text not null default '' check (st in ('', 'y', 'b')), at timestamptz, primary key (batch, pid));
 alter table public.unit_batches enable row level security; alter table public.unit_sends enable row level security;
 revoke all on public.unit_batches, public.unit_sends from anon, authenticated;
+-- المراجع والمقارنات: تقارير تُقرأ داخل المنصة، وروابط خارجية
+create table if not exists public.unit_refs (id text primary key default gen_random_uuid()::text, grp text not null, title text not null, note text not null default '', url text not null default '', body text not null default '', sort int not null default 100, at timestamptz not null default now(), who text not null default '');
+alter table public.unit_refs enable row level security;
+revoke all on public.unit_refs from anon, authenticated;
+insert into public.unit_refs (id, grp, title, note, url, sort) values
+($r$naq-pub$r$,$r$الهيئة القومية للجودة$r$,$r$إصدارات الهيئة القومية$r$,$r$المعايير والنماذج السارية. ابدأ منها قبل أي استخدام رسمي.$r$,$r$https://naqaae.eg/%D8%A7%D9%84%D8%A7%D8%B5%D8%AF%D8%A7%D8%B1%D8%A7%D8%AA/$r$,10),
+($r$naq-tpl$r$,$r$الهيئة القومية للجودة$r$,$r$نماذج 2025: توصيف وتقرير البرنامج والمقرر$r$,$r$فيها قسم التغذية الراجعة من الطلبة.$r$,$r$https://naqaae.eg/wp-content/uploads/2026/11/nq-he-templates-2025.pdf$r$,20),
+($r$naq-prog$r$,$r$الهيئة القومية للجودة$r$,$r$معايير اعتماد البرامج، يوليو 2022$r$,$r$منها أرقام المؤشرات المستخدمة في أزرار الشرح. توجد نسخة معدلة أحدث.$r$,$r$https://kfs.edu.eg/education/pdf/7620232251643.pdf$r$,30),
+($r$naq-inst$r$,$r$الهيئة القومية للجودة$r$,$r$نموذج تقرير المراجعة الخارجية$r$,$r$منه بنود المعايير المؤسسية.$r$,$r$https://www.aun.edu.eg/arts/sites/default/files/9.pdf$r$,40),
+($r$p-igsr$r$,$r$جهات مصرية مشابهة$r$,$r$معهد الدراسات العليا والبحوث، جامعة الإسكندرية$r$,$r$استطلاعات البرامج والقبول والوافدين والقيادات. أقرب معهد لطبيعة معهدكم.$r$,$r$https://igsr.alexu.edu.eg/index.php/ar/special-units/quality-assurance-unit/8-arabic/413-2016-01-31-09-51-10$r$,10),
+($r$p-tanta$r$,$r$جهات مصرية مشابهة$r$,$r$كلية التربية النوعية، جامعة طنطا$r$,$r$ملف فيه 38 استبيانًا.$r$,$r$https://tqac2.tanta.edu.eg/admin-cp/uploads/%D9%86%D9%88%D8%B9%D9%8A%D8%A9/mosss2025/%D8%A7%D9%84%D8%A7%D8%B3%D8%AA%D8%A8%D9%8A%D8%A7%D9%86%D8%A7%D8%AA/%D9%85%D9%84%D9%81_%D8%A7%D9%84%D8%A7%D8%B3%D8%AA%D8%A8%D9%8A%D8%A7%D9%86%D8%A7%D8%AA_%D9%88%D8%A7%D8%B3%D8%AA%D8%B7%D9%84%D8%A7%D8%B9_%D8%A7%D9%84%D8%B1%D8%A3%D9%8A_%20%D8%A7%D8%AE%D9%8A%D8%B1.pdf$r$,20),
+($r$p-assiut$r$,$r$جهات مصرية مشابهة$r$,$r$كلية الصيدلة، جامعة أسيوط$r$,$r$قائمة استبيانات تشمل أداء القيادات ونظام التقييم.$r$,$r$https://www.aun.edu.eg/pharmacy/qu_ass/gen_question$r$,30),
+($r$p-capital$r$,$r$جهات مصرية مشابهة$r$,$r$كلية التربية الفنية، جامعة العاصمة$r$,$r$وحدة قياس وتقويم: رضا الطلاب وهيئة التدريس عن التقييم، وجودة الورقة الاختبارية.$r$,$r$https://artedu.capu.edu.eg/centers-and-units/unit-of-measurement-and-evaluation$r$,40),
+($r$p-mans$r$,$r$جهات مصرية مشابهة$r$,$r$مركز القياس والتقويم، جامعة المنصورة$r$,$r$استبيانات لكل الفئات، منها البحث العلمي.$r$,$r$https://mac.mans.edu.eg/index.php/activities/questionnaire$r$,50),
+($r$l-bsu$r$,$r$لوائح ونظم$r$,$r$لائحة وحدة القياس والتقويم، جامعة بني سويف$r$,$r$كلية الدراسات العليا للعلوم المتقدمة.$r$,$r$https://www.bsu.edu.eg/ContentSide.aspx?section_id=16168&cat_id=18$r$,20),
+($r$l-bsp$r$,$r$لوائح ونظم$r$,$r$لائحة وحدة القياس والتقويم، كلية الصيدلة ببني سويف$r$,$r$16 مادة، منها التبعية واللجان.$r$,$r$https://pharm.bsu.edu.eg/Backend/Uploads/PDF/%D9%83%D9%84%D9%8A%D8%A9%20%D8%A7%D9%84%D8%B5%D9%8A%D8%AF%D9%84%D8%A9/new%20website/%D8%A7%D9%84%D9%88%D8%AD%D8%AF%D8%A7%D8%AA/%D9%88%D8%AD%D8%AF%D8%A9%20%D8%AA%D9%82%D9%88%D9%8A%D9%85%20%D8%A7%D9%84%D8%A7%D9%85%D8%AA%D8%AD%D8%A7%D9%86%D8%A7%D8%AA/%D9%84%D8%A7%D8%A6%D8%AD%D8%A9%20%D9%88%D8%AD%D8%AF%D8%A9%20%D8%A7%D9%84%D9%82%D9%8A%D8%A7%D8%B3%20%D9%88%D8%A7%D9%84%D8%AA%D9%82%D9%88%D9%8A%D9%85%20.pdf$r$,21),
+($r$l-asw$r$,$r$لوائح ونظم$r$,$r$لائحة وحدة القياس والتقويم، هندسة الطاقة بأسوان$r$,$r$الوحدة فرع لمركز الجامعة.$r$,$r$https://energy.aswu.edu.eg/wp-content/uploads/2022/10/List-of-unit-of-measurement-and-calendar.pdf$r$,22),
+($r$l-ctr$r$,$r$لوائح ونظم$r$,$r$لائحة مركز القياس والتقويم، بنها$r$,$r$علاقة المركز بوحدات الكليات.$r$,$r$https://www.fmed.bu.edu.eg/images/unit/1022020/6.pdf$r$,25),
+($r$l-kma$r$,$r$لوائح ونظم$r$,$r$لائحة وحدة القياس والتقويم، المعهد العالي بكينج مريوط$r$,$r$تشمل لجنة الاستبيانات والسرية.$r$,$r$https://kma.edu.eg/img/art-ga/meu/admin-regulations.pdf$r$,30)
+on conflict (id) do nothing;
 
 do $$ declare t text; begin
-  foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses'] loop
+  foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses','refs'] loop
     execute format('alter table public.unit_%s enable row level security', t);
     execute format('revoke all on public.unit_%s from anon, authenticated', t);
   end loop; end $$;
@@ -303,6 +323,15 @@ create or replace function public.unit_info_save(p_key text, p jsonb) returns vo
   else if (select count(*) from jsonb_object_keys(coalesce(i->'k', '{}'))) >= 400 then raise exception 'عدد الشروح المعدلة كبير'; end if;
     i := i || jsonb_build_object('k', case when o = '{}' then coalesce(i->'k', '{}') - p_key else coalesce(i->'k', '{}') || jsonb_build_object(p_key, o) end); end if;
   update public.unit_settings set info = i where one; perform public.unit_note('تعديل الشرح: ' || p_key); end $$;
+-- المراجع: يقرؤها فريق الوحدة ووحدة الجودة، ويعدلها رئيس الوحدة ونائبه. القائمة بلا نص التقارير حتى تفتح سريعًا
+create or replace function public.unit_refs_list() returns jsonb language plpgsql stable security definer set search_path = '' as $$ begin perform public.unit_need('view');
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'grp', grp, 'title', title, 'note', note, 'url', url, 'doc', body <> '', 'at', at::date) order by sort, at, title), '[]') from public.unit_refs); end $$;
+create or replace function public.unit_ref_get(p_id text) returns jsonb language plpgsql stable security definer set search_path = '' as $$ begin perform public.unit_need('view'); return (select to_jsonb(r) from public.unit_refs r where r.id = p_id); end $$;
+create or replace function public.unit_ref_save(p_id text, p jsonb) returns text language plpgsql security definer set search_path = '' as $$ declare i text := p_id; t text := btrim(left(coalesce(p->>'title', ''), 200)); g text := btrim(left(coalesce(p->>'grp', ''), 80)); u text := btrim(left(coalesce(p->>'url', ''), 1500)); b text := btrim(coalesce(p->>'body', '')); begin perform public.unit_need('head');
+  if t = '' or g = '' then raise exception 'اكتب العنوان والقسم'; end if; if u = '' and b = '' then raise exception 'أضف رابطًا أو نص التقرير'; end if; if u <> '' and u !~ '^https://[^\s<>"]+$' then raise exception 'الرابط يبدأ بـ https:// وبلا مسافات'; end if; if length(b) > 100000 then raise exception 'النص طويل جدًا. قسّمه إلى تقريرين'; end if;
+  if i is null then if (select count(*) from public.unit_refs) >= 300 then raise exception 'عدد المراجع كبير. احذف القديم أولًا'; end if; insert into public.unit_refs (grp, title, note, url, body, who) values (g, t, btrim(left(coalesce(p->>'note', ''), 400)), u, b, coalesce(public.unit_mail(), '')) returning id into i;
+  else update public.unit_refs set grp = g, title = t, note = btrim(left(coalesce(p->>'note', ''), 400)), url = u, body = b, at = now(), who = coalesce(public.unit_mail(), '') where id = p_id returning id into i; if i is null then raise exception 'المرجع غير موجود'; end if; end if; perform public.unit_note('حفظ مرجع: ' || t); return i; end $$;
+create or replace function public.unit_ref_drop(p_id text) returns void language plpgsql security definer set search_path = '' as $$ declare t text; begin perform public.unit_need('head'); delete from public.unit_refs where id = p_id returning title into t; if t is not null then perform public.unit_note('حذف مرجع: ' || t); end if; end $$;
 create or replace function public.unit_plan_save(p_month int, p_codes text, p_work text) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('head'); update public.unit_plan set codes = left(p_codes, 200), work = left(p_work, 500) where month = p_month; perform public.unit_note('تعديل خطة شهر ' || p_month); end $$;
 
 -- ---------- لكل من وافق عليه رئيس الوحدة ----------
@@ -389,7 +418,7 @@ create or replace function public.unit_robot(p_key text, p_what text) returns js
   if not exists (select 1 from public.unit_robots where hash = encode(extensions.digest(coalesce(p_key, ''), 'sha256'), 'hex')) then raise exception 'المفتاح غير صحيح'; end if;
   if p_what = 'backup' then
     update public.unit_settings set backup_at = now() where one;
-    foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses'] loop
+    foreach t in array array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses','refs'] loop
       execute format('select coalesce(jsonb_agg(to_jsonb(x)), ''[]'') from public.unit_%s x', t) into x; o := o || jsonb_build_object(t, x); end loop; return o; end if;
   if p_what <> 'mail' then raise exception 'طلب غير معروف'; end if;
   return (with s as (select * from public.unit_staff where active and email not like '%@wa.local'), c as (select * from public.unit_cycles where not cancelled and step < 11), i as (
@@ -405,9 +434,10 @@ create or replace function public.unit_robot(p_key text, p_what text) returns js
       union all select s.email, 'ans-' || q.id || '-' || q.status, 10, 'رد الوحدة على طلبك رقم ' || q.id || ': ' || case q.status when 'yes' then 'مقبول' when 'merge' then 'يُدمج في استبيان قادم' else 'معتذر عنه' end || case when q.reply <> '' then '. ' || q.reply else '' end from s join public.unit_requests q on q.email = s.email where q.status <> 'new' and q.at > now() - interval '30 days')
     select coalesce(jsonb_agg(m), '[]') from (select jsonb_build_object('to', i.email, 'name', (select name from s where s.email = i.email), 'items', jsonb_agg(jsonb_build_object('k', i.k, 't', i.w) order by i.o, i.w)) m from i group by i.email) z); end $$;
 -- تُشغل من SQL Editor فقط، من ملف النسخة الاحتياطية نفسه. تستبدل كل البيانات الحالية
-create or replace function public.unit_restore(p_sure text, j jsonb) returns text language plpgsql security definer set search_path = '' as $$ declare t text; a text[] := array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses']; begin
+create or replace function public.unit_restore(p_sure text, j jsonb) returns text language plpgsql security definer set search_path = '' as $$ declare t text; a text[] := array['settings','staff','surveys','versions','cycles','responses','texts','codes','rate','actions','meetings','decisions','requests','plan','log','joins','courses','uses','refs']; begin
   if p_sure is distinct from 'نعم، استبدل كل البيانات الحالية' then raise exception 'لم يُكتب نص التأكيد'; end if;
   if jsonb_array_length(coalesce(j->'surveys', '[]')) = 0 or not exists (select 1 from jsonb_array_elements(coalesce(j->'staff', '[]')) e where e->>'role' = 'head') then raise exception 'ملف النسخة ناقص'; end if;
+  if not j ? 'refs' then a := array_remove(a, 'refs'); end if;
   foreach t in array a loop execute format('truncate public.unit_%s restart identity cascade', t); end loop;
   foreach t in array a loop execute format('insert into public.unit_%s overriding system value select * from jsonb_populate_recordset(null::public.unit_%s, $1)', t, t) using coalesce(j->t, '[]'); end loop;
   foreach t in array array['cycles','actions','meetings','decisions','requests','log'] loop execute format('select setval(pg_get_serial_sequence(''public.unit_%s'', ''id''), greatest(1, (select coalesce(max(id), 0) from public.unit_%s)), exists (select 1 from public.unit_%s))', t, t, t); end loop;
