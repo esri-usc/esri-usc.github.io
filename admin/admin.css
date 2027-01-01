@@ -34,3 +34,7 @@ nav{background:var(--gd)}nav .w{display:flex;overflow-x:auto;gap:2px}nav button{
 nav .w{flex-wrap:wrap;overflow:visible}nav button{flex:1 1 auto}
 @media(max-width:1020px){nav .w{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;padding-inline:6px}nav button{min-height:56px;padding:6px 2px 4px;font-size:14px;line-height:1.3;border-bottom-width:3px}}
 @media(max-width:600px){nav .w{grid-template-columns:repeat(4,minmax(0,1fr))}nav button{font-size:13px}}
+.pap .pf{table-layout:fixed}.pap .tb .c{text-align:center}.pap td.c{font-size:20px;line-height:1.2;padding:4px 2px}.pap th.c{font-size:12.5px;line-height:1.35;padding:6px 2px}.rep.pap .tb tr.ax td{background:#fbe6c8;font-weight:700;break-after:avoid}.pap .ch{line-height:2.1}.pap .ch span{display:inline-block;margin-inline-end:10px}.pap .ln{height:8.5mm;border-bottom:1px dotted #51625a;margin-top:0!important}.pap .fl td{height:38px}.pap .qq,.pap .how{break-after:avoid}.pap .end{border-top:2px solid #f0a020;padding-top:10px}
+@media screen and (max-width:640px){.rep.pap .pf{display:table;min-width:720px}.pap .scx{overflow-x:auto}}
+@media print{.rep.pap>*+*{margin-top:8px}.pap td.c{font-size:13pt}.pap th.c{font-size:8pt}.pap .fl td{height:8.5mm}.pap .ln{height:24px}}
+.pap .fl{table-layout:fixed}
