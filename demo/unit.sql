@@ -60,6 +60,7 @@ alter table public.unit_devices enable row level security;
 revoke all on public.unit_devices from anon, authenticated;
 -- قوائم الاختيار في نماذج الطلب. الفارغ يعني القائمة الأصلية في الموقع
 alter table public.unit_settings add column if not exists lists jsonb default '{}';
+alter table public.unit_settings add column if not exists info jsonb default '{}';
 -- ملفات الدعوات المسلمة للموظفين وما أُرسل منها. لا أسماء ولا أرقام هنا، بل رقم عشوائي لكل شخص يعرفه جهاز الوحدة وحده
 create table if not exists public.unit_batches (token text primary key default encode(extensions.gen_random_bytes(12), 'hex'), cycle_id int not null references public.unit_cycles(id) on delete cascade, who text not null default '', what text not null default '', by_ text not null default '', at timestamptz not null default now(), seen timestamptz, off boolean not null default false);
 create table if not exists public.unit_sends (batch text not null references public.unit_batches(token) on delete cascade, pid text not null check (length(pid) between 6 and 24), st text not null default '' check (st in ('', 'y', 'b')), at timestamptz, primary key (batch, pid));
@@ -292,6 +293,16 @@ create or replace function public.unit_lists_save(p jsonb) returns void language
   foreach k in array array['org','job','goal','audience','decision','wanted'] loop
     if jsonb_typeof(p->k) = 'array' then select jsonb_agg(v order by n) into a from (select left(btrim(e), 120) v, min(i) n from jsonb_array_elements_text(p->k) with ordinality x(e, i) where btrim(e) <> '' group by 1 order by 2 limit 40) y; if a is not null then o := o || jsonb_build_object(k, a); end if; end if;
   end loop; update public.unit_settings set lists = o where one; perform public.unit_note('تعديل قوائم الاختيار'); end $$;
+-- تعديل نصوص أزرار الشرح وروابط الفيديو. المفتاح video هو رابط فيديو شرح المنصة
+create or replace function public.unit_info_save(p_key text, p jsonb) returns void language plpgsql security definer set search_path = '' as $$ declare o jsonb := '{}'; k text; t text; i jsonb; begin perform public.unit_need('head');
+  if jsonb_typeof(p) is distinct from 'object' or coalesce(p_key, '') = '' or length(p_key) > 80 then raise exception 'طلب غير صحيح'; end if;
+  foreach k in array array['w','y','h','v'] loop t := btrim(left(coalesce(p->>k, ''), 600)); if t <> '' then
+    if k = 'v' and t !~ '^https://(youtu\.be/|(www\.|m\.)?youtube\.com/)[A-Za-z0-9_\-/?=&.%]+$' then raise exception 'الرابط ليس رابط يوتيوب صحيحًا'; end if; o := o || jsonb_build_object(k, t); end if; end loop;
+  select coalesce(info, '{}') into i from public.unit_settings where one for update;
+  if p_key = 'video' then i := case when o ? 'v' then i || jsonb_build_object('video', o->>'v') else i - 'video' end;
+  else if (select count(*) from jsonb_object_keys(coalesce(i->'k', '{}'))) >= 400 then raise exception 'عدد الشروح المعدلة كبير'; end if;
+    i := i || jsonb_build_object('k', case when o = '{}' then coalesce(i->'k', '{}') - p_key else coalesce(i->'k', '{}') || jsonb_build_object(p_key, o) end); end if;
+  update public.unit_settings set info = i where one; perform public.unit_note('تعديل الشرح: ' || p_key); end $$;
 create or replace function public.unit_plan_save(p_month int, p_codes text, p_work text) returns void language plpgsql security definer set search_path = '' as $$ begin perform public.unit_need('head'); update public.unit_plan set codes = left(p_codes, 200), work = left(p_work, 500) where month = p_month; perform public.unit_note('تعديل خطة شهر ' || p_month); end $$;
 
 -- ---------- لكل من وافق عليه رئيس الوحدة ----------
