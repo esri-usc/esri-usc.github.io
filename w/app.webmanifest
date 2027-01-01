@@ -1,5 +1,5 @@
 {
- "id": "./", "name": "دعوات القياس والتقويم", "short_name": "دعوات القياس", "description": "إرسال دعوات الاستبيان على واتساب وتبليغ الوحدة.", "lang": "ar", "dir": "rtl", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#ffffff", "theme_color": "#0b5d45",
+ "id": "./", "name": "دعوات القياس والتقويم", "short_name": "دعوات القياس", "description": "إرسال دعوات الاستبيان على واتساب وتبليغ الوحدة.", "lang": "ar", "dir": "rtl", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#ffffff", "theme_color": "#c5e4f6",
  "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png"}, {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"}, {"src": "icon-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}],
  "share_target": {"action": "./share", "method": "POST", "enctype": "multipart/form-data", "params": {"files": [{"name": "f", "accept": ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx"]}]}},
  "file_handlers": [{"action": "./", "accept": {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"]}}]

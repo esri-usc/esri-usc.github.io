@@ -1,11 +1,13 @@
 /* تحويل أي تقرير أو خطاب معروض في الصفحة إلى ملف Word ملوّن من اليمين إلى اليسار، داخل المتصفح وبلا خدمة خارجية */
 (function (W) {
   'use strict';
-  const G = '0B5D45', O = 'F0A020', INK = '14231D', MUT = '51625A', SOFT = 'EAF3EE', SAND = 'FBE6C8', OR = 'C2410C', LN = 'C9D6CF', FULL = 9900;
+  /* الألوان من المظهر المختار في المنصة، وتُقرأ عند كل تنزيل */
+  let G, O, INK, MUT, SOFT, SAND, OR, LN, BD, BI, LB, LI; const FULL = 9900, ink = () => { const c = getComputedStyle(document.documentElement), v = (n, d) => { let x = c.getPropertyValue(n).trim().replace('#', '').slice(0, 6); if (x.length === 3) x = [...x].map(y => y + y).join(''); return /^[0-9a-f]{6}$/i.test(x) ? x.toUpperCase() : d; }; [G, O, INK, MUT, SOFT, SAND, OR, LN, BD, BI, LB, LI] = [['--g', '1D5C94'], ['--ac', 'F2B33D'], ['--ink', '15212C'], ['--mut', '4D5F6E'], ['--tint', 'EAF4FB'], ['--sand', 'E1F0FA'], ['--or', 'A8480F'], ['--line', 'CFE0EE'], ['--h', 'C5E4F6'], ['--hi', '14355A'], ['--lt', 'F8B27A'], ['--li', '3D1C00']].map(a => v(...a)); };
   const X = s => String(s ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', NS = 'http://schemas.openxmlformats.org/', OD = NS + 'officeDocument/2006/relationships';
   const png = async u => { const i = new Image(); i.src = u; await i.decode(); const c = document.createElement('canvas'); c.width = c.height = 220; const x = c.getContext('2d'), k = Math.min(220 / i.naturalWidth, 220 / i.naturalHeight); x.beginPath(); x.arc(110, 110, 110, 0, 7); x.fillStyle = '#fff'; x.fill(); x.clip(); x.drawImage(i, 110 - i.naturalWidth * k / 2, 110 - i.naturalHeight * k / 2, i.naturalWidth * k, i.naturalHeight * k); const b = await new Promise(r => c.toBlob(r, 'image/png')); return new Uint8Array(await b.arrayBuffer()); };
   function build(pages, foot) {
+    ink();
     const links = [], lists = []; let brk = false;
     const rpr = o => `<w:rPr><w:rFonts w:ascii="${o.f || 'Arial'}" w:hAnsi="${o.f || 'Arial'}" w:cs="${o.f || 'Arial'}" w:eastAsia="${o.f || 'Arial'}"/>${o.b ? '<w:b/><w:bCs/>' : ''}<w:color w:val="${o.c || INK}"/><w:sz w:val="${o.z || 24}"/><w:szCs w:val="${o.z || 24}"/>${o.u ? '<w:u w:val="single"/>' : ''}${o.bg ? `<w:shd w:val="clear" w:color="auto" w:fill="${o.bg}"/>` : ''}${o.ltr ? '' : '<w:rtl/>'}</w:rPr>`;
     const run = (t, o) => t.split('\n').map((x, i) => (i ? `<w:r>${rpr(o)}<w:br/></w:r>` : '') + (x ? `<w:r>${rpr(o)}<w:t xml:space="preserve">${X(x)}</w:t></w:r>` : '')).join('');
@@ -16,7 +18,7 @@
         if (k.nodeType !== 1 || skip(k)) continue; const t = k.tagName;
         if (t === 'BR') s += '<w:r><w:br/></w:r>';
         else if (t === 'A' && /^https?:/.test(k.getAttribute('href') || '')) { links.push(k.href); s += `<w:hyperlink r:id="L${links.length}">${inl(k, { ...o, c: '1A5FB4', u: 1 })}</w:hyperlink>`; }
-        else if (k.matches('.tag')) { const g = k.matches('.g'), r = k.matches('.o'); s += run(' ' + k.textContent.trim() + ' ', { ...o, b: 1, c: g || r ? 'FFFFFF' : INK, bg: g ? G : r ? OR : SAND }) + run(' ', o); }
+        else if (k.matches('.tag')) { const g = k.matches('.g'), r = k.matches('.o'); s += run(' ' + k.textContent.trim() + ' ', { ...o, b: 1, c: g ? 'FFFFFF' : r ? LI : INK, bg: g ? G : r ? LB : SAND }) + run(' ', o); }
         else s += inl(k, { ...o, b: o.b || t === 'B' || t === 'STRONG', c: /--or/.test(k.getAttribute('style') || '') ? OR : o.c });
       } return s;
     }
@@ -33,7 +35,7 @@
     }
     function bar(n) {
       const [a, , v] = n.children, i = n.querySelector('.x i'), p = Math.max(2, Math.min(98, parseFloat(i?.style.width) || 2)), low = n.matches('.l'), w = 5200, f = Math.round(w * p / 100);
-      return tbl([3600, f, w - f, 1100], `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cell(3600, par(inl(a, { z: 21 }), { sa: 0 }))}${cell(f, par('', { sa: 0 }), { bg: low ? OR : G })}${cell(w - f, par('', { sa: 0 }), { bg: 'DFE6E2' })}${cell(1100, par(inl(v, { z: 22, b: 1, c: low ? OR : G }), { sa: 0, jc: 'center' }))}</w:tr>`, 0, 20) + gap(70);
+      return tbl([3600, f, w - f, 1100], `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cell(3600, par(inl(a, { z: 21 }), { sa: 0 }))}${cell(f, par('', { sa: 0 }), { bg: low ? OR : G })}${cell(w - f, par('', { sa: 0 }), { bg: 'DCE6ED' })}${cell(1100, par(inl(v, { z: 22, b: 1, c: low ? OR : G }), { sa: 0, jc: 'center' }))}</w:tr>`, 0, 20) + gap(70);
     }
     const heads = n => [...n.querySelectorAll('.h h3,.h p')];
     function blk(n) {
@@ -47,7 +49,7 @@
         else if (t === 'H2') s += par(inl(k, { b: 1, z: 30, c: 'FFFFFF' }), { ...P, keep: 1, bg: G, sb: P.brk ? 0 : 280, sa: 160, style: 'Heading1' });
         else if (t === 'H3') s += par(inl(k, { b: 1, z: 27, c: G }), { ...P, keep: 1, bar: O, sb: 220, sa: 110, style: 'Heading2' });
         else if (/^H[4-6]$/.test(t)) s += par(inl(k, { b: 1, z: 24, c: OR }), { ...P, keep: 1, sb: 160, sa: 80, style: 'Heading3' });
-        else if (k.matches('.ln')) s += `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:leader="dot" w:pos="9600"/></w:tabs><w:bidi/><w:spacing w:before="170" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:color w:val="9FB0A7"/></w:rPr><w:tab/></w:r></w:p>`;
+        else if (k.matches('.ln')) s += `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:leader="dot" w:pos="9600"/></w:tabs><w:bidi/><w:spacing w:before="170" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:color w:val="9AAEBD"/></w:rPr><w:tab/></w:r></w:p>`;
         else if (t === 'P') { const b = k.dataset.w ? run(k.dataset.w, { z: 20, c: MUT }) : inl(k, { z: k.matches('.sm') ? 20 : 24, c: k.matches('.mut') ? MUT : INK, pre: /pre-line/.test(k.getAttribute('style') || '') }); if (b) s += par(b, { ...P, bg: k.matches('.note') ? SAND : k.matches('.sj') ? SOFT : '', bar: k.matches('.sj') ? O : '', keep: k.matches('.sj,.qq,.how') }); }
         else if (t === 'UL' || t === 'OL') { let id = 1; if (t === 'OL') { lists.push(k.start || 1); id = lists.length + 1; } for (const l of k.children) s += par(inl(l, { z: 24 }), { num: id, sa: 60 }); s += gap(100); }
         else if (t !== 'BR') s += blk(k);
@@ -55,7 +57,7 @@
     }
     let pid = 0;
     const pic = (r, e) => `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${e}" cy="${e}"/><wp:docPr id="${++pid}" name="logo${pid}"/><a:graphic xmlns:a="${NS}drawingml/2006/main"><a:graphicData uri="${NS}drawingml/2006/picture"><pic:pic xmlns:pic="${NS}drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${pid}" name="logo"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${r}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${e}" cy="${e}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
-    const band = n => { const L = heads(n), a = 1500, m = FULL - 2 * a, E = 760000, W_ = n.matches('.lt'), K = W_ ? { line: 1 } : { bg: G }; return tbl([a, m, a], `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cell(a, par(pic('I1', E), { jc: 'center', sa: 0 }), K)}${cell(m, L.map((x, i) => par(inl(x, { b: !i, z: i ? 21 : 30, c: W_ ? '000000' : 'FFFFFF' }), { jc: 'center', sa: 20 })).join('') || par(''), K)}${cell(a, par(pic('I2', E), { jc: 'center', sa: 0 }), K)}</w:tr>${W_ ? '' : `<w:tr><w:trPr><w:trHeight w:val="70" w:hRule="exact"/></w:trPr>${cell(FULL, gap(60), { span: 3, bg: O })}</w:tr>`}`, 0, W_ ? 110 : 60) + gap(200); };
+    const band = n => { const L = heads(n), a = 1500, m = FULL - 2 * a, E = 760000, W_ = n.matches('.lt'), K = W_ ? { line: 1 } : { bg: BD }; return tbl([a, m, a], `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cell(a, par(pic('I1', E), { jc: 'center', sa: 0 }), K)}${cell(m, L.map((x, i) => par(inl(x, { b: !i, z: i ? 21 : 30, c: W_ ? '000000' : BI }), { jc: 'center', sa: 20 })).join('') || par(''), K)}${cell(a, par(pic('I2', E), { jc: 'center', sa: 0 }), K)}</w:tr>${W_ ? '' : `<w:tr><w:trPr><w:trHeight w:val="70" w:hRule="exact"/></w:trPr>${cell(FULL, gap(60), { span: 3, bg: O })}</w:tr>`}`, 0, W_ ? 110 : 60) + gap(200); };
     const body = pages.map((n, i) => (i ? '<w:p><w:r><w:br w:type="page"/></w:r></w:p>' : '') + (n.querySelector('.h') ? band(n) : '') + blk(n)).join('');
     const ns = `xmlns:w="${NS}wordprocessingml/2006/main" xmlns:r="${OD}" xmlns:wp="${NS}drawingml/2006/wordprocessingDrawing"`;
     const fld = f => `<w:r>${rpr({ z: 18, c: MUT })}<w:fldChar w:fldCharType="begin"/></w:r><w:r>${rpr({ z: 18, c: MUT })}<w:instrText xml:space="preserve"> ${f} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r>${rpr({ z: 18, c: MUT })}<w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>`;

@@ -5,6 +5,11 @@
   const FT = { 'Almarai': 'المراعي', 'Cairo': 'القاهرة', 'Tajawal': 'تجوال', 'Readex Pro': 'ريدكس', 'IBM Plex Sans Arabic': 'بلكس العربي', 'Noto Naskh Arabic': 'نسخ' };
   const get = k => { try { return localStorage.getItem(k); } catch { return null; } }, put = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { } };
   const face = f => { if (!FT[f]) f = 'Almarai'; if (f !== 'Almarai' && !$('ft-' + f)) { const l = D.createElement('link'); l.id = 'ft-' + f; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=' + f.replace(/ /g, '+') + ':wght@400;700&display=swap'; D.head.append(l); } D.body.style.setProperty('--ff', '"' + f + '"'); };
+  /* الألوان: [الاسم، --g، --gd، --sand، --ac، --soft، --line، --h، --hi، --n، --ni، --na، --tint]. المتأخر: [الاسم، --lt، --li، --lg، --l2، --or]. يتغيران على الجهاز نفسه، مثل الخط */
+  const TH = { '2': ['لبني وكحلي', '#1d5c94', '#14355a', '#e1f0fa', '#f2b33d', '#f0f6fb', '#cfe0ee', '#c5e4f6', '#14355a', '#14355a', '#fff', '#f7c35a', '#eaf4fb'], '1': ['لبني فاتح', '#1b6a9c', '#124a70', '#dff0fa', '#e39a1c', '#f0f7fb', '#cfe2ee', '#bfe2f5', '#0f3552', '#e6f4fc', '#0f3552', '#b86b00', '#eaf5fb'], '3': ['لبني متوسط', '#1f719f', '#17587d', '#dbeefa', '#f5bd4a', '#eef6fb', '#cbe0ed', '#23769f', '#fff', '#d3eaf7', '#103f5c', '#b86b00', '#e8f4fb'], '4': ['لبني ومشمشي', '#1b6a9c', '#124a70', '#fdebdf', '#ef8354', '#eef7fc', '#cfe2ee', '#bfe2f5', '#0f3552', '#1b6a9c', '#fff', '#ffc3a3', '#eaf5fb'], '5': ['أخضر ورملي', '#0b5d45', '#07412f', '#fbe6c8', '#f0a020', '#f4f1ea', '#d5ddd8', '#0b5d45', '#fff', '#07412f', '#fff', '#f0a020', '#eaf3ee'] },
+    LC = { 'ب': ['مشمشي', '#f8b27a', '#3d1c00', '#fff3e6d0', '#fbd3b0', '#a8480f'], 'أ': ['وردي', '#fbdcd5', '#8f2412', '#ffffffd9', '#f5b9ac', '#a82f16'], 'ج': ['ذهبي', '#f9d476', '#3a2a00', '#fffbe8d9', '#fdebb9', '#8a5a00'], 'د': ['عنابي', '#8a2846', '#fff', '#ffffff55', '#b0476a', '#8a2846'], 'هـ': ['أزرق', '#1d5c94', '#fff', '#ffffff55', '#14355a', '#a8480f'], 'و': ['أحمر', '#b3361b', '#fff', '#ffffff55', '#8a2410', '#b3361b'] },
+    MO = { '1': 'لمعان', '2': 'تدفق لوني', '3': 'تبديل هادئ', '4': 'خط متحرك', '0': 'بلا حركة' };
+  const skin = () => { const o = { th: get('unit-th'), lc: get('unit-lc'), mo: get('unit-mo') }; if (!TH[o.th]) o.th = '2'; if (!LC[o.lc]) o.lc = 'ب'; if (!MO[o.mo]) o.mo = '1'; const r = D.documentElement, p = (k, a) => k.split(' ').forEach((n, i) => r.style.setProperty('--' + n, a[i + 1])); p('g gd sand ac soft line h hi n ni na tint', TH[o.th]); p('lt li lg l2 or', LC[o.lc]); r.dataset.mo = o.mo; const m = D.querySelector('meta[name=theme-color]'); if (m) m.content = TH[o.th][7]; return o; };
   async function rpc(fn, args) {
     if (W.UNIT.local) return W.UNIT.local(fn, args);
     if (!W.UNIT.url) throw new Error('المنصة لم تُربط بقاعدة البيانات بعد');
@@ -52,7 +57,7 @@
   const nice = p => !p ? '' : /^201\d{9}$/.test(p) ? p.slice(1) : '+' + p, wa = (p, t) => 'https://wa.me/' + (p || '') + '?text=' + encodeURIComponent(t || '');
   /* قوائم الاختيار الأصلية. يعدلها رئيس الوحدة من الإعدادات، و«أخرى» تُضاف دائمًا */
   const LT = { org: 'القسم أو الجهة', job: 'الصفة', goal: 'هدف الاستبيان', audience: 'من سيجيب', decision: 'القرار المنتظر', wanted: 'الموعد المطلوب' }, LD = {
-    org: ['إدارة المعهد', 'الدراسات العليا', 'شؤون الطلاب', 'وحدة ضمان الجودة', 'المكتبة', 'المعامل', 'خدمة المجتمع وتنمية البيئة', 'رعاية الشباب', 'الموارد البشرية', 'جهة خارج المعهد'],
+    org: ['إدارة المعهد', 'الدراسات العليا', 'وحدة ضمان الجودة', 'المكتبة', 'المعامل', 'خدمة المجتمع وتنمية البيئة', 'الموارد البشرية', 'جهة خارج المعهد'],
     job: ['رئيس قسم', 'عضو هيئة تدريس', 'هيئة معاونة', 'مدير إدارة أو وحدة', 'موظف', 'طالب دراسات عليا', 'ممثل جهة خارجية'],
     goal: ['قياس الرضا عن خدمة', 'تقييم مقرر أو برنامج', 'تقييم تدريب أو فعالية', 'تحديد احتياجات', 'قياس احتياج سوق العمل', 'أخذ الرأي في مقترح أو قرار', 'متابعة أثر تحسين سابق'],
     audience: ['الطلاب', 'الخريجون', 'أعضاء هيئة التدريس', 'الهيئة المعاونة', 'العاملون بالمعهد', 'جهات التوظيف', 'المجتمع والجهات الخارجية', 'المشاركون في فعالية'],
@@ -83,6 +88,6 @@
   /* رابط قصير: دالة HYPERLINK في Excel لا تقبل أكثر من 255 حرفًا، فيُقصر الاسم إن لزم */
   const tiny = (o, base) => { const w = String(o.n || '').replace(/\|/g, ' ').split(' '); for (; ;) { const u = base + 'w/#' + b64([o.t, o.p, o.k || '', o.b || '', o.i || '', o.g ?? -1, (o.m || []).join('.'), o.r ? 1 : '', w.join(' ')].join('|')); if (u.length <= 235 || !w.length) return u; w.pop(); } };
   const unpack = s => { try { const x = new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))); if (x[0] === '{') return JSON.parse(x); const [t, p, k, b, i, g, m, r, n] = x.split('|'); return n == null ? null : { t, p, k, b, i, g: +g, m: m ? m.split('.').map(Number) : [], r: !!r, n }; } catch { return null; } };
-  W.U = { depts, dfind, dname, dshort, nz, invite, slink, mats, pack, tiny, unpack, LT, LD, list, pick, picked, unpicked, $, ph, nice, wa, E, FT, get, put, face, rpc, toast, day, form, read, axes, AG, AV };
-  face(get('unit-font'));
+  W.U = { depts, dfind, dname, dshort, nz, invite, slink, mats, pack, tiny, unpack, LT, LD, list, pick, picked, unpicked, $, ph, nice, wa, E, FT, TH, LC, MO, skin, get, put, face, rpc, toast, day, form, read, axes, AG, AV };
+  face(get('unit-font')); skin();
 })(window);
