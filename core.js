@@ -58,7 +58,13 @@
     audience: ['الطلاب', 'الخريجون', 'أعضاء هيئة التدريس', 'الهيئة المعاونة', 'العاملون بالمعهد', 'جهات التوظيف', 'المجتمع والجهات الخارجية', 'المشاركون في فعالية'],
     decision: ['تحسين خدمة قائمة', 'تعديل مقرر أو برنامج', 'وضع خطة تدريب', 'تعديل مواعيد أو إجراءات', 'توفير أجهزة أو موارد', 'بدء نشاط أو برنامج جديد', 'إعداد تقرير للجودة أو الاعتماد'],
     wanted: ['في أقرب وقت', 'خلال أسبوعين', 'خلال شهر', 'قبل نهاية الفصل الدراسي', 'مع بداية الفصل القادم'] }, OT = 'أخرى';
-  const list = (L, k) => (L?.[k]?.length ? L[k] : LD[k]).filter(x => x !== OT);
+  /* الأقسام العلمية: الرمز | الاسم الكامل | الأسماء المختصرة المقبولة. الاسم الكامل وحده هو ما يُحفظ ويظهر */
+  LD.dept = ['D | قسم التنمية المتواصلة للبيئة وإدارة مشروعاتها | قسم التنمية | قسم التنمية المتواصلة للبيئة | تنمية', 'S | قسم مسوح الموارد الطبيعية في النظم البيئية | قسم المسوح | قسم مسوح الموارد الطبيعية | مسوح', 'E | قسم تقويم الموارد الطبيعية والتخطيط لتنميتها | قسم التقويم | قسم تقويم الموارد الطبيعية | تقويم', 'N | قسم تكنولوجيا النانو وتطبيقاتها البيئية | قسم النانو | قسم تكنولوجيا النانو | نانو'];
+  const nz = s => String(s || '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[ًٌٍَُِّْـ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const depts = L => (L?.dept?.length ? L.dept : LD.dept).map(x => { const [c, n, ...a] = x.split('|').map(y => y.trim()); return { c, n, a: a.filter(Boolean) }; }).filter(x => x.n);
+  /* يعيد القسم من رمزه أو أي اسم مختصر له، بكلمة «قسم» أو بدونها */
+  const dfind = (L, t) => { const k = x => nz(x).replace(/^قسم /, '').replace(/طبيعه$/, 'طبيعيه'), v = k(t); return v ? depts(L).find(d => [d.c, d.n, ...d.a].some(y => k(y) === v)) : undefined; }, dname = (L, t) => dfind(L, t)?.n || t || '', dshort = (L, t) => dfind(L, t)?.a[0] || t;
+  const list = (L, k, raw) => { const o = (L?.[k]?.length ? L[k] : LD[k]).filter(x => x !== OT); return k === 'org' && !raw ? [...new Set([...depts(L).map(d => d.n), ...o])] : o; };
   /* اختيار واحد مع «أخرى»، أو عدة اختيارات (many) */
   function pick(id, t, o, v, x = {}) {
     v = v || ''; const oth = v && !o.includes(v), box = (hid, val) => `<input class="f" id="${id}-o" aria-label="اكتب: ${E(t)}" placeholder="اكتبها هنا" maxlength="${x.max || 150}" value="${E(val)}" ${hid ? 'hidden' : ''}>`;
@@ -77,6 +83,6 @@
   /* رابط قصير: دالة HYPERLINK في Excel لا تقبل أكثر من 255 حرفًا، فيُقصر الاسم إن لزم */
   const tiny = (o, base) => { const w = String(o.n || '').replace(/\|/g, ' ').split(' '); for (; ;) { const u = base + 'w/#' + b64([o.t, o.p, o.k || '', o.b || '', o.i || '', o.g ?? -1, (o.m || []).join('.'), o.r ? 1 : '', w.join(' ')].join('|')); if (u.length <= 235 || !w.length) return u; w.pop(); } };
   const unpack = s => { try { const x = new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))); if (x[0] === '{') return JSON.parse(x); const [t, p, k, b, i, g, m, r, n] = x.split('|'); return n == null ? null : { t, p, k, b, i, g: +g, m: m ? m.split('.').map(Number) : [], r: !!r, n }; } catch { return null; } };
-  W.U = { invite, slink, mats, pack, tiny, unpack, LT, LD, list, pick, picked, unpicked, $, ph, nice, wa, E, FT, get, put, face, rpc, toast, day, form, read, axes, AG, AV };
+  W.U = { depts, dfind, dname, dshort, nz, invite, slink, mats, pack, tiny, unpack, LT, LD, list, pick, picked, unpicked, $, ph, nice, wa, E, FT, get, put, face, rpc, toast, day, form, read, axes, AG, AV };
   face(get('unit-font'));
 })(window);
